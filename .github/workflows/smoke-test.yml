@@ -1,7 +1,11 @@
-name: Smoke Test
+name: macOS Pool Probe
 on: workflow_dispatch
 jobs:
-  hello:
-    runs-on: ubuntu-latest
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-13, macos-14, macos-15, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
-      - run: echo "Actions works"
+      - run: echo "pool ${{ matrix.os }} alive"

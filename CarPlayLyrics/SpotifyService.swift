@@ -110,13 +110,19 @@ final class SpotifyService: NSObject {
         let artist: String
         let elapsed: TimeInterval   // seconds
         let isPlaying: Bool
+        let artworkURL: String?     // album cover (free Web API field)
     }
 
     private struct PlayerResponse: Decodable {
         struct Item: Decodable {
             struct Artist: Decodable { let name: String }
+            struct Album: Decodable {
+                struct Image: Decodable { let url: String }
+                let images: [Image]?
+            }
             let name: String
             let artists: [Artist]
+            let album: Album?
         }
         let item: Item?
         let is_playing: Bool
@@ -141,7 +147,8 @@ final class SpotifyService: NSObject {
                 track: item.name,
                 artist: item.artists.first?.name ?? "",
                 elapsed: TimeInterval(decoded.progress_ms ?? 0) / 1000.0,
-                isPlaying: decoded.is_playing
+                isPlaying: decoded.is_playing,
+                artworkURL: item.album?.images?.first?.url
             )
         } catch {
             return nil

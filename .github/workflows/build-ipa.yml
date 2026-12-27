@@ -26,6 +26,18 @@ jobs:
       - name: Generate Xcode project
         run: xcodegen generate
 
+      - name: Run unit tests (simulator)
+        run: |
+          # Pick the first available iPhone simulator (device names vary by Xcode)
+          DEVICE=$(xcrun simctl list devices available | grep -o 'iPhone [^(]*' | head -n 1 | xargs)
+          if [ -z "$DEVICE" ]; then DEVICE="iPhone 16"; fi
+          echo "Testing on: $DEVICE"
+          xcodebuild \
+            -project CarPlayLyrics.xcodeproj \
+            -scheme CarPlayLyrics \
+            -destination "platform=iOS Simulator,name=$DEVICE" \
+            test
+
       - name: Archive (unsigned, SideStore re-signs)
         run: |
           xcodebuild \

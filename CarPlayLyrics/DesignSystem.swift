@@ -47,6 +47,38 @@ extension Color {
             blue: Double(hex & 0xFF) / 255.0
         )
     }
+
+    /// "#RRGGBB" string form — used for the artwork-derived ambient tint.
+    init(hexString: String) {
+        var s = hexString.trimmingCharacters(in: .whitespacesAndNewlines)
+        if s.hasPrefix("#") { s.removeFirst() }
+        var value: UInt64 = 0
+        guard s.count == 6, Scanner(string: s).scanHexInt64(&value) else {
+            self = Color(hex: 0x22D3EE)
+            return
+        }
+        self = Color(hex: UInt32(value))
+    }
+}
+
+// MARK: - Concept C (AFTERGLOW) — cinematic extension of the tokens above.
+// Additive only: Midnight Cockpit tokens above remain the source of truth
+// for the Live Activity + widget, which Apple renders on their own surfaces.
+
+enum ConceptC {
+    /// Blurred artwork fills the whole screen behind content.
+    static let backgroundBlur: CGFloat = 64
+    static let backgroundDim: Double = 0.62          // scrim over the blurred art
+    static let artworkRadius: CGFloat = 28
+    static let heroArtSize: CGFloat = 210
+    static let ambientOpacity: Double = 0.30         // tint wash from avg artwork color
+    static let sectionGap: CGFloat = 20
+
+    // Type ramp (display = full-screen lyrics)
+    static let display = Font.system(size: 30, weight: .bold, design: .rounded)
+    static let displayNext = Font.system(size: 18, weight: .medium, design: .rounded)
+    static let screenTitle = Font.system(size: 22, weight: .bold, design: .rounded)
+    static let rowTitle = Font.system(size: 16, weight: .semibold, design: .rounded)
 }
 
 // MARK: - Reusable pieces

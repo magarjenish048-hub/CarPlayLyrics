@@ -8,6 +8,7 @@ struct LyricsWidgetEntry: TimelineEntry {
     let snapshot: LyricsWidgetSnapshot?
     let currentLine: String
     let nextLine: String
+    let artwork: Data?
 
     static var preview: LyricsWidgetEntry {
         let snap = LyricsWidgetSnapshot(
@@ -28,7 +29,8 @@ struct LyricsWidgetEntry: TimelineEntry {
             date: .now,
             snapshot: snap,
             currentLine: snap.currentLine,
-            nextLine: snap.nextLine
+            nextLine: snap.nextLine,
+            artwork: nil
         )
     }
 }
@@ -41,7 +43,7 @@ struct LyricsWidgetEntry: TimelineEntry {
 // with zero app involvement and zero reload-budget cost.
 
 struct LyricsWidgetProvider: TimelineProvider {
-    private static let groupID = "group.com.personal.carplaylyrics"
+    static let groupID = "group.com.personal.carplaylyrics"
     static let kind = "LyricsWidget"
     /// How far ahead entries are precomputed (covers a full song).
     private static let horizon: TimeInterval = 12 * 60
@@ -67,6 +69,10 @@ struct LyricsWidgetProvider: TimelineProvider {
         return try? JSONDecoder().decode(LyricsWidgetSnapshot.self, from: data)
     }
 
+    private static func loadArtwork() -> Data? {
+        UserDefaults(suiteName: groupID)?.data(forKey: "lyricsArtwork")
+    }
+
     /// Last line whose timestamp has passed at `effective` (-1 = before the first line).
     private static func lineIndex(effective: Double, lines: [TimedLine]) -> Int {
         var idx = -1
@@ -79,13 +85,14 @@ struct LyricsWidgetProvider: TimelineProvider {
     private static func entry(at date: Date, snapshot: LyricsWidgetSnapshot? = nil) -> LyricsWidgetEntry {
         let s = snapshot ?? loadSnapshot()
         guard let s else {
-            return LyricsWidgetEntry(date: date, snapshot: nil, currentLine: "", nextLine: "")
+            return LyricsWidgetEntry(date: date, snapshot: nil, currentLine: "", nextLine: "", artwork: nil)
         }
         // States without timed lines (instrumental, error, idle): render as-is.
         guard !s.lines.isEmpty else {
             return LyricsWidgetEntry(
                 date: date, snapshot: s,
-                currentLine: s.currentLine, nextLine: s.nextLine
+                currentLine: s.currentLine, nextLine: s.nextLine,
+                artwork: loadArtwork()
             )
         }
         // Same math as NowPlayingManager.applyLines: effective = playhead + time since write.
@@ -98,14 +105,14 @@ struct LyricsWidgetProvider: TimelineProvider {
         } else {
             next = (s.lines.count > 1) ? s.lines[1].s : ""
         }
-        return LyricsWidgetEntry(date: date, snapshot: s, currentLine: current, nextLine: next)
+        return LyricsWidgetEntry(date: date, snapshot: s, currentLine: current, nextLine: next, artwork: loadArtwork())
     }
 
     private static func timeline(now: Date) -> Timeline<LyricsWidgetEntry> {
         guard let s = loadSnapshot() else {
             // No data yet: static placeholder, re-check in 10 minutes.
             return Timeline(
-                entries: [LyricsWidgetEntry(date: now, snapshot: nil, currentLine: "", nextLine: "")],
+                entries: [LyricsWidgetEntry(date: now, snapshot: nil, currentLine: "", nextLine: "", artwork: nil)],
                 policy: .after(now + 600)
             )
         }
@@ -153,7 +160,7 @@ struct LyricsWidgetView: View {
                     .minimumScaleFactor(0.8)
                     .frame(maxWidth: .infinity, alignment: .leading)
 
-                if !entry.nextLine.isEmpty {
+                if !entry.nextLine.isEmpty && showNextLine {
                     Text(entry.nextLine)
                         .font(AppFonts.carplayNext)
                         .foregroundStyle(AppColors.textSecondary)
@@ -169,11 +176,33 @@ struct LyricsWidgetView: View {
         .containerBackground(AppColors.container, for: .widget)
     }
 
+    /// Settings → "Show upcoming line" (stored in the App Group).
+    private var showNextLine: Bool {
+        UserDefaults(suiteName: LyricsWidgetProvider.groupID)?
+            .object(forKey: "widgetShowUpcoming") as? Bool ?? true
+    }
+
     private func header(for s: LyricsWidgetSnapshot) -> some View {
         HStack(spacing: 6) {
-            Circle()
-                .fill(s.isPlaying ? AppColors.accent : AppColors.statusPaused)
-                .frame(width: 6, height: 6)
+            if let data = entry.artwork, let img = UIImage(data: data) {
+                // Concept C artwork thumbnail
+                Image(uiImage: img)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: isMedium ? 34 : 26, height: isMedium ? 34 : 26)
+                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .overlay(alignment: .bottomLeading) {
+                        Circle()
+                            .fill(s.isPlaying ? AppColors.accent : AppColors.statusPaused)
+                            .frame(width: 7, height: 7)
+                            .padding(2)
+                            .background(Circle().fill(AppColors.container))
+                    }
+            } else {
+                Circle()
+                    .fill(s.isPlaying ? AppColors.accent : AppColors.statusPaused)
+                    .frame(width: 6, height: 6)
+            }
             Text(isMedium && !s.artistName.isEmpty
                  ? "\(s.trackTitle) — \(s.artistName)"
                  : s.trackTitle)

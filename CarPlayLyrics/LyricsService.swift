@@ -1,6 +1,6 @@
 import Foundation
 
-struct LRCLibResponse: Decodable {
+struct LRCLibResponse: Codable {
     let syncedLyrics: String?
     let plainLyrics: String?
 }
@@ -132,5 +132,26 @@ final class LyricsService {
         let normalized = String(raw.unicodeScalars.map { alnum.contains($0) ? Character(String($0)) : "_" })
         let key = String(normalized.prefix(96))
         return cacheDir.appendingPathComponent(key + ".json")
+    }
+
+    // MARK: - Local .lrc import (spec lyrics fallback #1)
+
+    /// Persists user-imported LRC text for a track so it behaves exactly like
+    /// a cached provider response from then on (works fully offline).
+    func save(lrcText: String, track: String, artist: String) {
+        let payload = LRCLibResponse(syncedLyrics: lrcText, plainLyrics: nil)
+        guard let data = try? JSONEncoder().encode(payload) else { return }
+        try? data.write(to: cacheURL(track: track, artist: artist), options: .atomic)
+    }
+
+    /// Removes every cached/imported lyric file (Settings → Clear cache).
+    func clearCache() {
+        let fm = FileManager.default
+        guard let items = try? fm.contentsOfDirectory(at: cacheDir, includingPropertiesForKeys: nil) else {
+            return
+        }
+        for url in items {
+            try? fm.removeItem(at: url)
+        }
     }
 }

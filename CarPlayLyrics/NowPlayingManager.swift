@@ -3,6 +3,7 @@ import MediaPlayer
 import ActivityKit
 import WidgetKit
 import SwiftUI
+import UIKit
 
 enum AudioSource: String {
     case appleMusic = "Apple Music"
@@ -46,6 +47,29 @@ final class NowPlayingManager: ObservableObject {
     private let appGroupID = "group.com.personal.carplaylyrics"
     private let sharedDefaults = UserDefaults(suiteName: "group.com.personal.carplaylyrics")
     private var lastWidgetSignature = ""
+
+    // MARK: - Concept C: artwork + ambient tint
+    @Published var artworkData: Data?               // small JPEG for UI + widget
+    @Published var ambientHex: String = "#22D3EE"    // derived from artwork average
+    private var artworkSignature = ""
+
+    /// Guards against a stale fetch overwriting a newer track's lyrics (audit S5).
+    private var lyricRequestID = 0
+
+    // MARK: - Widget options (Settings)
+    @Published var showUpcomingLine = true {
+        didSet {
+            // App Group so the widget extension can read it.
+            sharedDefaults?.set(showUpcomingLine, forKey: "widgetShowUpcoming")
+            pushWidgetSnapshot(playhead: lastElapsed + offset)
+        }
+    }
+
+    // MARK: - Imported local .lrc library (spec lyrics fallback #1)
+    private let libraryURL: URL = FileManager.default
+        .urls(for: .documentDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("LyricsLibrary.json")
+    @Published private(set) var localLyrics: [String: String] = [:]   // key -> raw LRC
 
     private let tickInterval = 0.75
     private let spotifyPollInterval: TimeInterval = 2.0
@@ -111,6 +135,16 @@ final class NowPlayingManager: ObservableObject {
     }
 
     // MARK: - Manual track lookup
+
+    /// Library tab: queue + play an authorized library song on Apple Music,
+    /// then run the normal detection/lyric pipeline for it.
+    func playLibraryItem(_ item: MPMediaItem) {
+        musicPlayer.setQueue(with: MPMediaItemCollection(items: [item]))
+        musicPlayer.play()
+        lastLoadedKey = ""          // force a fresh lyric lookup
+        lastSpotifyPoll = .distantPast
+        Task { await tick() }
+    }
 
     func loadCustomTrack(title: String, artist: String) async {
         currentTrack = title
@@ -182,6 +216,7 @@ final class NowPlayingManager: ObservableObject {
                 if let snap = await spotify.currentlyPlaying() {
                     lastElapsed = snap.elapsed
                     lastIsPlaying = snap.isPlaying
+                    lastSpotifyArtURL = snap.artworkURL
                     title = snap.track
                     artist = snap.artist
                     elapsed = snap.elapsed
@@ -212,7 +247,7 @@ final class NowPlayingManager: ObservableObject {
         // with the offset without re-fetching anything.
         guard let title else {
             lastIsPlaying = isPlaying
-            applyLines(elapsed: lastElapsed + offset, isPlaying: lastIsPlaying)
+            applyLines(elapsed: lastElapsed, isPlaying: lastIsPlaying)
             return
         }
 
@@ -226,17 +261,39 @@ final class NowPlayingManager: ObservableObject {
             currentTrack = title
             currentArtist = artist ?? ""
             await loadLyrics(for: title, artist: artist ?? "")
+            await refreshArtwork()
         }
 
-        applyLines(elapsed: elapsed + offset, isPlaying: isPlaying)
+        applyLines(elapsed: elapsed, isPlaying: isPlaying)
     }
 
     private func loadLyrics(for title: String, artist: String) async {
+        lyricRequestID += 1
+        let requestID = lyricRequestID            // invalidate in-flight stale fetches
         lyricState = .loading
         currentLine = "Fetching synced lyrics..."
         nextLine = ""
 
+        // 0. Imported local .lrc library — spec-preferred, works offline.
+        if localLyrics.isEmpty { loadLocalLibrary() }
+        let key = Self.libraryKey(title: title, artist: artist)
+        if let lrc = localLyrics[key] {
+            let parsed = LyricsService.parseLRC(lrc)
+            guard requestID == lyricRequestID else { return }
+            if parsed.isEmpty {
+                lyricState = .instrumental
+                currentLine = "♪ Imported file has no timestamps"
+                nextLine = ""
+            } else {
+                lines = parsed
+                lyricState = .ready
+            }
+            return
+        }
+
+        // 1. Network provider (LRCLIB) with disk cache
         let result = await lyricsService.fetch(track: title, artist: artist)
+        guard requestID == lyricRequestID else { return }   // track changed while fetching
         switch result {
         case .lines(let fetched):
             lines = fetched
@@ -261,22 +318,129 @@ final class NowPlayingManager: ObservableObject {
 
     private func applyLines(elapsed: TimeInterval, isPlaying: Bool) {
         isPlayingNow = isPlaying
-        if lines.isEmpty {
-            if case .error = lyricState {
-                // Keep the error message + Retry affordance visible
-            } else {
-                currentLine = "♪ Instrumental / No synced lyrics"
-                nextLine = ""
-            }
-        } else if let idx = lines.lastIndex(where: { $0.timestamp <= elapsed }) {
-            currentLine = lines[idx].text
-            nextLine = (idx + 1 < lines.count) ? lines[idx + 1].text : ""
+
+        // One tested resolver does all line selection (offset applied once).
+        let snap = LyricsSyncEngine.snapshot(lines: lines, position: elapsed, offset: offset)
+        if snap.hasLines {
+            lines = snap.lines
+            currentLine = snap.currentText
+            nextLine = snap.nextLine
+        } else if case .error = lyricState {
+            // Keep the error message + Retry affordance visible
         } else {
-            currentLine = lines.first?.text ?? "♪"
-            nextLine = lines.dropFirst().first?.text ?? ""
+            currentLine = "♪ Instrumental / No synced lyrics"
+            nextLine = ""
         }
+
         updateOrStartLiveActivity(isPlaying: isPlaying)
-        pushWidgetSnapshot(playhead: elapsed)
+        // Snapshot stores the EFFECTIVE playhead (position + offset) so the
+        // widget's own timeline math lands on the same line.
+        pushWidgetSnapshot(playhead: elapsed + offset)
+    }
+
+    // MARK: - Concept C: artwork + ambient tint
+
+    private var lastSpotifyArtURL: String?
+
+    /// Fetches album art from the active source, stores a widget-sized JPEG in
+    /// the App Group, and derives the ambient background tint from it.
+    private func refreshArtwork() async {
+        var image: UIImage?
+        if source == .appleMusic, let item = musicPlayer.nowPlayingItem, let art = item.artwork {
+            image = art.image(at: CGSize(width: 400, height: 400))
+        } else if source == .spotify,
+                  let urlString = lastSpotifyArtURL,
+                  let url = URL(string: urlString),
+                  let (data, _) = try? await URLSession.shared.data(from: url) {
+            image = UIImage(data: data)
+        }
+        guard let image else { return }
+
+        let sig = "\(currentTrack)|\(currentArtist)"
+        guard sig != artworkSignature else { return }
+        artworkSignature = sig
+
+        // Center-crop to a square, downscale to 256px — small enough for
+        // the widget thumbnail and a defaults write.
+        let square = UIGraphicsImageRenderer(size: CGSize(width: 256, height: 256)).image { _ in
+            let side = min(image.size.width, image.size.height)
+            let from = CGRect(
+                x: (image.size.width - side) / 2,
+                y: (image.size.height - side) / 2,
+                width: side, height: side
+            )
+            image.draw(in: from)
+        }
+        guard let jpeg = square.jpegData(compressionQuality: 0.72) else { return }
+        artworkData = jpeg
+        ambientHex = Self.averageHex(of: square)
+        sharedDefaults?.set(jpeg, forKey: "lyricsArtwork")
+        WidgetCenter.shared.reloadTimelines(ofKind: "LyricsWidget")
+    }
+
+    /// Average color of the downscaled artwork — free, no Vision/CoreML.
+    private static func averageHex(of image: UIImage) -> String {
+        guard let cg = image.cgImage else { return "#22D3EE" }
+        var pixel = [UInt8](repeating: 0, count: 4)
+        guard let ctx = CGContext(
+            data: &pixel, width: 1, height: 1,
+            bitsPerComponent: 8, bytesPerRow: 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return "#22D3EE" }
+        ctx.interpolationQuality = .low
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+
+        let luminance = 0.299 * Double(pixel[0]) + 0.587 * Double(pixel[1]) + 0.114 * Double(pixel[2])
+        if luminance < 30 || luminance > 235 {
+            return "#22D3EE"   // near-black/white art -> keep the default accent
+        }
+        return String(format: "#%02X%02X%02X", pixel[0], pixel[1], pixel[2])
+    }
+
+    // MARK: - Local .lrc library
+
+    static func libraryKey(title: String, artist: String) -> String {
+        "\(artist.lowercased().trimmingCharacters(in: .whitespaces))|\(title.lowercased().trimmingCharacters(in: .whitespaces))"
+    }
+
+    private func loadLocalLibrary() {
+        guard let data = try? Data(contentsOf: libraryURL),
+              let dict = try? JSONDecoder().decode([String: String].self, from: data) else { return }
+        localLyrics = dict
+    }
+
+    private func saveLocalLibrary() {
+        guard let data = try? JSONEncoder().encode(localLyrics) else { return }
+        try? data.write(to: libraryURL, options: .atomic)
+    }
+
+    /// Imports a user-supplied LRC document for a track (Settings / Lyrics tab).
+    /// Returns the parsed line count so the UI can confirm success.
+    @discardableResult
+    func importLocalLRC(text: String, track: String, artist: String) -> Int {
+        if localLyrics.isEmpty { loadLocalLibrary() }
+        let key = Self.libraryKey(title: track, artist: artist)
+        localLyrics[key] = text
+        saveLocalLibrary()
+        let count = LyricsService.parseLRC(text).count
+        // If this is the track currently on screen, reload it immediately
+        // (works even when playback is paused or in manual mode).
+        if currentTrack == track {
+            Task {
+                await loadLyrics(for: track, artist: currentArtist)
+                // Paint immediately — there may be no tick running.
+                applyLines(elapsed: lastElapsed, isPlaying: lastIsPlaying)
+            }
+        }
+        return count
+    }
+
+    /// Removes every cached + imported lyric (Settings → Clear cache).
+    func clearLyricsCache() {
+        lyricsService.clearCache()
+        localLyrics = [:]
+        saveLocalLibrary()
     }
 
     // MARK: - Dashboard / Home Screen widget

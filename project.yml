@@ -17,6 +17,7 @@ targets:
     info:
       path: CarPlayLyrics/Info.plist
       properties:
+        CFBundleDisplayName: AFTERGLOW
         NSSupportsLiveActivities: true
         NSSupportsLiveActivitiesFrequentUpdates: true
         UILaunchScreen: {}
@@ -62,8 +63,27 @@ targets:
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1"
 
+  CarPlayLyricsTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - CarPlayLyricsTests
+      # Pure logic under test, compiled directly into the test bundle
+      - path: CarPlayLyrics/LyricsModels.swift
+      - path: CarPlayLyrics/LyricsSyncEngine.swift
+      - path: CarPlayLyrics/LyricsService.swift
+    dependencies:
+      - target: CarPlayLyrics
+    settings:
+      base:
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+
 schemes:
   CarPlayLyrics:
     build:
       targets:
         CarPlayLyrics: all
+    test:
+      targets:
+        - CarPlayLyricsTests

@@ -36,10 +36,12 @@ final class LyricsSyncTests: XCTestCase {
     }
 
     func testBeforeFirstLineShowsFirstAsCurrent() {
-        let snap = LyricsSyncEngine.snapshot(lines: trackA, position: 0.5, offset: 0)
+        // First line starts at 5s, so position 0.5 is BEFORE any timestamp.
+        let lateStart = [line(5, "late one"), line(10, "late two")]
+        let snap = LyricsSyncEngine.snapshot(lines: lateStart, position: 0.5, offset: 0)
         XCTAssertNil(snap.currentIndex)
-        XCTAssertEqual(snap.currentText, "A one")
-        XCTAssertEqual(snap.nextText, "A two")
+        XCTAssertEqual(snap.currentText, "late one")
+        XCTAssertEqual(snap.nextText, "late two")
     }
 
     func testLastLineHasEmptyNext() {

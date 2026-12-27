@@ -1,0 +1,14 @@
+# Xcode / XcodeGen
+*.xcodeproj/
+xcuserdata/
+DerivedData/
+build/
+*.xcarchive
+
+# IPA output
+*.ipa
+ipa/
+
+# Misc
+.DS_Store
+*.log

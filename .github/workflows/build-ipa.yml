@@ -1,0 +1,51 @@
+name: Build CarPlayLyrics IPA
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build-ipa:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Archive (unsigned, SideStore re-signs)
+        run: |
+          xcodebuild \
+            -project CarPlayLyrics.xcodeproj \
+            -scheme CarPlayLyrics \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/CarPlayLyrics.xcarchive \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            archive
+
+      - name: Package IPA
+        run: |
+          APP_PATH=$(find build/CarPlayLyrics.xcarchive/Products -maxdepth 3 -name "*.app" | head -n 1)
+          echo "Packaging: $APP_PATH"
+          mkdir -p ipa/Payload
+          cp -R "$APP_PATH" ipa/Payload/
+          cd ipa
+          zip -qry ../CarPlayLyrics.ipa Payload
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CarPlayLyrics-IPA
+          path: CarPlayLyrics.ipa
+          if-no-files-found: error

@@ -1,0 +1,59 @@
+name: CarPlayLyrics
+options:
+  bundleIdPrefix: com.personal
+  deploymentTarget:
+    iOS: "26.0"
+
+targets:
+  CarPlayLyrics:
+    type: application
+    platform: iOS
+    sources: [CarPlayLyrics]
+    info:
+      path: CarPlayLyrics/Info.plist
+      properties:
+        NSSupportsLiveActivities: true
+        NSSupportsLiveActivitiesFrequentUpdates: true
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        CFBundleURLTypes:
+          - CFBundleURLName: com.personal.carplaylyrics
+            CFBundleURLSchemes:
+              - carplaylyrics
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.personal.carplaylyrics
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+    dependencies:
+      - target: CarPlayLyricsWidget
+
+  CarPlayLyricsWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - CarPlayLyricsWidget
+      # Shared model + design tokens are compiled into the extension too
+      - path: CarPlayLyrics/LyricsModels.swift
+      - path: CarPlayLyrics/DesignSystem.swift
+    info:
+      path: CarPlayLyricsWidget/Info.plist
+      properties:
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.personal.carplaylyrics.widget
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+
+schemes:
+  CarPlayLyrics:
+    build:
+      targets:
+        CarPlayLyrics: all

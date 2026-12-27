@@ -1,13 +1,15 @@
 import XCTest
 
+/// File-scope helper (must not be an instance method: stored properties
+/// initialize before `self` exists).
+private func line(_ t: Double, _ s: String) -> LyricLine {
+    LyricLine(timestamp: t, text: s)
+}
+
 /// Unit tests for the extracted synchronization engine + LRC parsing.
 /// Compiled directly against LyricsSyncEngine / LyricsService / LyricsModels
 /// (see project.yml test target sources).
 final class LyricsSyncTests: XCTestCase {
-
-    private func line(_ t: Double, _ s: String) -> LyricLine {
-        LyricLine(timestamp: t, text: s)
-    }
 
     private let trackA = [
         line(0, "A one"), line(5, "A two"), line(10, "A three"), line(15, "A four"),

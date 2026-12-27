@@ -25,7 +25,7 @@ final class LyricsSyncTests: XCTestCase {
         XCTAssertTrue(snap.hasLines)
         XCTAssertEqual(snap.currentIndex, 1)
         XCTAssertEqual(snap.currentText, "A two")
-        XCTAssertEqual(snap.nextLine, "A three")
+        XCTAssertEqual(snap.nextText, "A three")
     }
 
     func testBoundaryIsInclusive() {
@@ -39,13 +39,13 @@ final class LyricsSyncTests: XCTestCase {
         let snap = LyricsSyncEngine.snapshot(lines: trackA, position: 0.5, offset: 0)
         XCTAssertNil(snap.currentIndex)
         XCTAssertEqual(snap.currentText, "A one")
-        XCTAssertEqual(snap.nextLine, "A two")
+        XCTAssertEqual(snap.nextText, "A two")
     }
 
     func testLastLineHasEmptyNext() {
         let snap = LyricsSyncEngine.snapshot(lines: trackA, position: 99, offset: 0)
         XCTAssertEqual(snap.currentText, "A four")
-        XCTAssertEqual(snap.nextLine, "")
+        XCTAssertEqual(snap.nextText, "")
     }
 
     // MARK: - Offset (applied exactly once)

@@ -324,7 +324,7 @@ final class NowPlayingManager: ObservableObject {
         if snap.hasLines {
             lines = snap.lines
             currentLine = snap.currentText
-            nextLine = snap.nextLine
+            nextLine = snap.nextText
         } else if case .error = lyricState {
             // Keep the error message + Retry affordance visible
         } else {

@@ -109,7 +109,13 @@ struct ArtworkBackground: View {
 struct AfterglowScreen<Content: View>: View {
     @ObservedObject var manager: NowPlayingManager
     let title: String
-    @ViewBuilder var content: Content
+    let content: Content
+
+    init(manager: NowPlayingManager, title: String, @ViewBuilder content: () -> Content) {
+        self.manager = manager
+        self.title = title
+        self.content = content()
+    }
 
     var body: some View {
         ZStack {

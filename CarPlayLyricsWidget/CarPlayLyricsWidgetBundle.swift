@@ -5,5 +5,6 @@ import SwiftUI
 struct CarPlayLyricsWidgetBundle: WidgetBundle {
     var body: some Widget {
         LyricsLiveActivity()
+        LyricsWidget()
     }
 }

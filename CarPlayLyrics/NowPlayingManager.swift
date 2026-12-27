@@ -1,6 +1,7 @@
 import Foundation
 import MediaPlayer
 import ActivityKit
+import WidgetKit
 import SwiftUI
 
 enum AudioSource: String {
@@ -41,6 +42,11 @@ final class NowPlayingManager: ObservableObject {
     private var lastElapsed: TimeInterval = 0.0
     private var lastIsPlaying = false
 
+    // Dashboard / Home Screen widget (App Group shared snapshot)
+    private let appGroupID = "group.com.personal.carplaylyrics"
+    private let sharedDefaults = UserDefaults(suiteName: "group.com.personal.carplaylyrics")
+    private var lastWidgetSignature = ""
+
     private let tickInterval = 0.75
     private let spotifyPollInterval: TimeInterval = 2.0
 
@@ -54,8 +60,11 @@ final class NowPlayingManager: ObservableObject {
 
     func stopSync() {
         isSyncing = false
+        isPlayingNow = false
         timer?.invalidate()
         timer = nil
+        // Freeze the widget on the last line instead of letting it advance
+        pushWidgetSnapshot(playhead: lastElapsed + offset)
         Task {
             await activity?.end(dismissalPolicy: .immediate)
             activity = nil
@@ -267,6 +276,35 @@ final class NowPlayingManager: ObservableObject {
             nextLine = lines.dropFirst().first?.text ?? ""
         }
         updateOrStartLiveActivity(isPlaying: isPlaying)
+        pushWidgetSnapshot(playhead: elapsed)
+    }
+
+    // MARK: - Dashboard / Home Screen widget
+
+    /// Writes the shared snapshot on every tick (cheap) but only asks
+    /// WidgetCenter for a reload when something structural changed —
+    /// keeps us inside the ~40-70 reloads/day budget. Lyric advancement
+    /// between reloads comes from the widget's own date-based timeline.
+    private func pushWidgetSnapshot(playhead: Double) {
+        let signature = "\(currentTrack)|\(isPlayingNow)|\(lines.count)|\(offset)"
+        let needsReload = signature != lastWidgetSignature
+        lastWidgetSignature = signature
+
+        let snapshot = LyricsWidgetSnapshot(
+            trackTitle: currentTrack,
+            artistName: currentArtist,
+            currentLine: currentLine,
+            nextLine: nextLine,
+            isPlaying: isPlayingNow,
+            playheadAtWrite: playhead,
+            writtenAt: Date(),
+            lines: lines.map { TimedLine(t: $0.timestamp, s: $0.text) }
+        )
+        guard let data = try? JSONEncoder().encode(snapshot) else { return }
+        sharedDefaults?.set(data, forKey: "lyricsSnapshot")
+        if needsReload {
+            WidgetCenter.shared.reloadTimelines(ofKind: "LyricsWidget")
+        }
     }
 
     private func updateOrStartLiveActivity(isPlaying: Bool) {

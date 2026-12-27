@@ -9,6 +9,11 @@ targets:
     type: application
     platform: iOS
     sources: [CarPlayLyrics]
+    entitlements:
+      path: CarPlayLyrics/CarPlayLyrics.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.personal.carplaylyrics
     info:
       path: CarPlayLyrics/Info.plist
       properties:
@@ -39,6 +44,11 @@ targets:
       # Shared model + design tokens are compiled into the extension too
       - path: CarPlayLyrics/LyricsModels.swift
       - path: CarPlayLyrics/DesignSystem.swift
+    entitlements:
+      path: CarPlayLyricsWidget/CarPlayLyricsWidget.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.personal.carplaylyrics
     info:
       path: CarPlayLyricsWidget/Info.plist
       properties:

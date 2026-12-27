@@ -5,6 +5,7 @@ A free ($0), personal-use iOS 26+ app that displays time-synced lyrics on **wire
 ## Features
 - **Midnight Cockpit UI** — OLED-black design system (`DesignSystem.swift`), glowing hero lyric card, haptic capsule controls.
 - **CarPlay Live Activities** via `.supplementalActivityFamilies([.small])` + Dynamic Island layouts.
+- **CarPlay dashboard + Home Screen widget** — `LyricsWidget` reads a shared snapshot over an App Group and pre-computes one timeline entry per upcoming lyric change, so it advances with the song at zero reload-budget cost.
 - **Offline `.lrc` disk cache** — lyrics are cached in `Caches/LyricsCache/` keyed by `artist|title`, so replayed tracks load instantly and work with no cell service.
 - **Sync offset slider** (`-2.0s` … `+2.0s`, `0.1s` steps) for tracks whose lyrics run early/late.
 - **Background recovery** — `scenePhase` restarts the sync timer and re-syncs the current line the moment you return to the app (after Maps/Waze/lock screen).

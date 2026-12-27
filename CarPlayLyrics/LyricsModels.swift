@@ -17,3 +17,25 @@ struct LyricsActivityAttributes: ActivityAttributes {
     var trackTitle: String
     var artistName: String
 }
+
+// MARK: - Widget snapshot (shared app <-> widget via App Group)
+
+/// One lyric line in a form the widget decodes without app helpers.
+struct TimedLine: Codable, Hashable {
+    var t: Double   // timestamp (seconds)
+    var s: String   // text
+}
+
+/// Everything the dashboard/Home Screen widget needs to compute the
+/// current line on its own between app refreshes (self-ticking timeline).
+struct LyricsWidgetSnapshot: Codable {
+    var trackTitle: String
+    var artistName: String
+    var currentLine: String     // used when there are no timed lines
+    var nextLine: String
+    var isPlaying: Bool
+    /// Effective playhead (elapsed + offset) at the instant `writtenAt`.
+    var playheadAtWrite: Double
+    var writtenAt: Date
+    var lines: [TimedLine]
+}

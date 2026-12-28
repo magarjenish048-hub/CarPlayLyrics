@@ -4,7 +4,9 @@ struct LRCLibResponse: Codable {
     let syncedLyrics: String?
     let plainLyrics: String?
     // Present on /api/search results, absent on /api/get. Optional so both decode.
-    // Defaults keep the 2-arg memberwise init working for tests/callers.
+    // Present on /api/search results, absent on /api/get. Optional so both decode.
+    // `var … = nil` keeps the memberwise init usable with 2 args (tests)
+    // and with all 6 args (save()).
     var trackName: String? = nil
     var artistName: String? = nil
     var duration: Double? = nil

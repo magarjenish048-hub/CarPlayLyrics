@@ -69,7 +69,7 @@ enum AppMetrics {
     static let cardRadius: CGFloat = 24
     static let pillRadius: CGFloat = 14
     static let cardPadding: CGFloat = 18
-    static let screenPadding: CGFloat = 22
+    static let screenPadding: CGFloat = 20
     static let sectionSpacing: CGFloat = 18
     static let hairline: CGFloat = 0.75
 }
@@ -96,6 +96,101 @@ extension Color {
     }
 }
 
+// MARK: - User preferences (shared @AppStorage keys)
+
+/// Single source of truth for preference keys, so Settings, the lyrics
+/// tab, and the extras all read/write the same values.
+enum AfterglowPrefs {
+    static let accent = "afterglow.accent"
+    static let lyricScale = "afterglow.lyricScale"
+    static let bgIntensity = "afterglow.bgIntensity"
+    static let bgBlur = "afterglow.bgBlur"
+    static let animations = "afterglow.animations"
+}
+
+/// User-selectable accent. Raw value is what @AppStorage persists.
+enum AfterglowAccent: String, CaseIterable, Identifiable {
+    case amber
+    case teal
+    case rose
+    case violet
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .amber: return "Amber"
+        case .teal: return "Teal"
+        case .rose: return "Rose"
+        case .violet: return "Violet"
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .amber: return Color(hex: 0xF6A821)
+        case .teal: return Color(hex: 0x2DD4BF)
+        case .rose: return Color(hex: 0xFB7185)
+        case .violet: return Color(hex: 0xA78BFA)
+        }
+    }
+
+    /// Tinted fill for chips / icon wells behind `color`.
+    var soft: Color { color.opacity(0.16) }
+
+    var gradient: LinearGradient {
+        let end: Color
+        switch self {
+        case .amber: end = Color(hex: 0xF97316)
+        case .teal: end = Color(hex: 0x0E7490)
+        case .rose: end = Color(hex: 0xE11D48)
+        case .violet: end = Color(hex: 0x7C3AED)
+        }
+        return LinearGradient(
+            colors: [color, end],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+    }
+}
+
+// MARK: - Overflow-proof layout helpers
+//
+// The v2 lyrics tab clipped long romanized lines on both sides: text was
+// sizing to its ideal (unwrapped) width and pushing past the screen.
+// These modifiers pin content to the width it is offered and let it wrap
+// vertically instead of overflowing horizontally.
+
+extension View {
+    /// For lyric / headline text: full offered width, wraps, never clips
+    /// sideways. Pair with `lineLimit` + `minimumScaleFactor` on the Text.
+    func afterglowWrapped(alignment: TextAlignment = .center) -> some View {
+        self
+            .multilineTextAlignment(alignment)
+            .allowsTightening(true)
+            .frame(maxWidth: .infinity, alignment: alignment.afterglowFrameAlignment)
+            .fixedSize(horizontal: false, vertical: true)
+            .layoutPriority(1)
+    }
+
+    /// For cards / rows / stacks: never wider than the offered width.
+    func afterglowConstrained() -> some View {
+        self
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+private extension TextAlignment {
+    var afterglowFrameAlignment: Alignment {
+        switch self {
+        case .leading: return .leading
+        case .trailing: return .trailing
+        case .center: return .center
+        }
+    }
+}
+
 // MARK: - Concept C tokens (kept name-compatible, retuned to the mockup)
 
 enum ConceptC {
@@ -114,22 +209,185 @@ enum ConceptC {
 
 // MARK: - Reusable pieces
 
+/// Animated equalizer bars for the live / playing state.
+/// Bars dance while playing, sit still when paused, and stay static
+/// under Reduce Motion.
+struct EqualizerBars: View {
+    var isPlaying: Bool
+    var color: Color = AppColors.accent
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Group {
+            if isPlaying && !reduceMotion {
+                TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
+                    bars(at: timeline.date.timeIntervalSinceReferenceDate)
+                }
+            } else {
+                bars(at: nil)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+
+    private func bars(at time: TimeInterval?) -> some View {
+        HStack(alignment: .bottom, spacing: 2.5) {
+            ForEach(0..<5, id: \.self) { index in
+                Capsule()
+                    .fill(color)
+                    .frame(width: 3, height: barHeight(index: index, time: time))
+            }
+        }
+        .frame(height: 18, alignment: .bottom)
+    }
+
+    private func barHeight(index: Int, time: TimeInterval?) -> CGFloat {
+        guard let time else {
+            // Paused / Reduce Motion resting heights.
+            return [5, 9, 13, 8, 6][index]
+        }
+        let wave = sin(time * 6.0 + Double(index) * 1.15)
+            + 0.45 * sin(time * 10.5 + Double(index) * 2.1)
+        return CGFloat(min(17, max(3, 9.5 + 5.5 * wave)))
+    }
+}
+
+/// Blurred colour orbs + fine grain over a dark backdrop, so an empty /
+/// artwork-less screen reads as a designed aurora instead of a flat wash.
+/// `intensity` is roughly 0...1 (values above 1 are clamped to 1.5).
+struct AuroraOrbs: View {
+    var base: Color
+    var accent: Color
+    var intensity: Double
+    var animated: Bool
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var phase: CGFloat = 0.35
+
+    private var clampedIntensity: Double { min(max(intensity, 0), 1.5) }
+    private var shouldAnimate: Bool { animated && !reduceMotion }
+
+    var body: some View {
+        GeometryReader { geo in
+            let width = geo.size.width
+            let height = geo.size.height
+            let span = max(width, height)
+
+            ZStack {
+                // Accent glow, top trailing, drifting slowly.
+                orb(
+                    color: accent,
+                    size: span * 0.95,
+                    x: width * (0.80 + 0.06 * phase),
+                    y: height * (0.06 + 0.05 * phase),
+                    opacity: 0.40
+                )
+                // Base glow, top leading, drifting the other way.
+                orb(
+                    color: base,
+                    size: span * 0.90,
+                    x: width * (0.14 - 0.04 * phase),
+                    y: height * (0.16 - 0.04 * phase),
+                    opacity: 0.38
+                )
+                // Accent echo low on the leading side.
+                orb(
+                    color: accent,
+                    size: span * 0.70,
+                    x: width * (0.08 + 0.05 * phase),
+                    y: height * (0.86 - 0.05 * phase),
+                    opacity: 0.24
+                )
+                // Base wash behind the lower centre (behind the tab bar).
+                orb(
+                    color: base,
+                    size: span * 0.80,
+                    x: width * (0.72 - 0.05 * phase),
+                    y: height * (0.94 + 0.03 * phase),
+                    opacity: 0.26
+                )
+                grain
+            }
+            .frame(width: width, height: height)
+            .clipped()
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .onAppear { updateAnimation() }
+        .onChange(of: animated) { _, _ in updateAnimation() }
+        .onChange(of: reduceMotion) { _, _ in updateAnimation() }
+    }
+
+    private func orb(color: Color, size: CGFloat, x: CGFloat, y: CGFloat, opacity: Double) -> some View {
+        Circle()
+            .fill(
+                RadialGradient(
+                    colors: [
+                        color.opacity(opacity * clampedIntensity),
+                        color.opacity(opacity * 0.35 * clampedIntensity),
+                        .clear
+                    ],
+                    center: .center,
+                    startRadius: 0,
+                    endRadius: size / 2
+                )
+            )
+            .frame(width: size, height: size)
+            .blur(radius: 42)
+            .blendMode(.screen)
+            .position(x: x, y: y)
+    }
+
+    /// Deterministic speckle so the grain is stable between renders
+    /// (no flicker, no per-frame randomness).
+    private var grain: some View {
+        Canvas { context, size in
+            guard size.width > 0, size.height > 0, clampedIntensity > 0 else { return }
+            var seed: UInt64 = 0x9E3779B97F4A7C15
+            func nextUnit() -> Double {
+                seed = seed &* 6364136223846793005 &+ 1442695040888963407
+                return Double((seed >> 33) % 10_000) / 10_000.0
+            }
+            let dotColor = Color.white.opacity(0.055 * clampedIntensity)
+            for _ in 0..<160 {
+                let x = nextUnit() * size.width
+                let y = nextUnit() * size.height
+                let radius = 0.5 + nextUnit() * 0.9
+                context.fill(
+                    Path(ellipseIn: CGRect(x: x, y: y, width: radius, height: radius)),
+                    with: .color(dotColor)
+                )
+            }
+        }
+    }
+
+    private func updateAnimation() {
+        if shouldAnimate {
+            // Animate from the current phase so toggling never jumps.
+            withAnimation(.easeInOut(duration: 9).repeatForever(autoreverses: true)) {
+                phase = 1
+            }
+        } else {
+            withAnimation(.easeInOut(duration: 0.3)) {
+                phase = 0.35
+            }
+        }
+    }
+}
+
 /// Warm ambient backdrop used when no artwork is available yet.
+/// Static orbs here: this view is also used in widget / Live Activity
+/// contexts where a repeating animation would never run.
 struct AmbientGlow: View {
     var body: some View {
         ZStack {
             AppColors.ambientGradient
-            RadialGradient(
-                colors: [AppColors.accent.opacity(0.28), .clear],
-                center: UnitPoint(x: 0.5, y: 0.32),
-                startRadius: 0,
-                endRadius: 320
-            )
-            RadialGradient(
-                colors: [AppColors.accentSecondary.opacity(0.35), .clear],
-                center: UnitPoint(x: 0.15, y: 0.05),
-                startRadius: 0,
-                endRadius: 300
+            AuroraOrbs(
+                base: AppColors.accentSecondary,
+                accent: AppColors.accent,
+                intensity: 0.85,
+                animated: false
             )
         }
         .allowsHitTesting(false)
@@ -137,6 +395,8 @@ struct AmbientGlow: View {
 }
 
 /// Soft glass card: translucent fill, hairline border, top highlight.
+/// Content is pinned to the offered width so a long line inside a card
+/// wraps instead of pushing the card past the screen edge.
 struct GlassCard<Content: View>: View {
     let content: Content
     init(@ViewBuilder content: () -> Content) {
@@ -144,6 +404,8 @@ struct GlassCard<Content: View>: View {
     }
     var body: some View {
         content
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
             .padding(AppMetrics.cardPadding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
@@ -161,6 +423,7 @@ struct GlassCard<Content: View>: View {
                             )
                     )
             )
+            .clipShape(RoundedRectangle(cornerRadius: AppMetrics.cardRadius, style: .continuous))
     }
 }
 
@@ -172,6 +435,10 @@ struct SectionLabel: View {
             .font(AppFonts.eyebrow)
             .tracking(1.4)
             .foregroundStyle(AppColors.textMuted)
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .allowsTightening(true)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 

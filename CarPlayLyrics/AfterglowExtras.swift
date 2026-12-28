@@ -398,7 +398,7 @@ struct OnboardingView: View {
         Step(
             icon: "music.note",
             title: "Lyrics that follow the song",
-            body: "Play music in Apple Music or Spotify, tap Start Sync, and AFTERGLOW shows the current line, the next line, and word-by-word highlighting when the lyrics include word timing."
+            body: "Play music in Apple Music or Spotify, tap Start Sync, and Verse shows the current line, the next line, and word-by-word highlighting when the lyrics include word timing."
         ),
         Step(
             icon: "car.fill",
@@ -408,12 +408,12 @@ struct OnboardingView: View {
         Step(
             icon: "metronome",
             title: "Fix sync once per song",
-            body: "If a song feels early or late, nudge Sync Offset. AFTERGLOW remembers it for that song and reapplies it automatically next time."
+            body: "If a song feels early or late, nudge Sync Offset. Verse remembers it for that song and reapplies it automatically next time."
         ),
         Step(
             icon: "arrow.triangle.2.circlepath",
             title: "Refreshing a free build",
-            body: "Free personal builds expire after 7 days. Refresh or reinstall AFTERGLOW before it expires so it keeps opening, and keep whatever you use to sign it on the same Wi-Fi when you do."
+            body: "Free personal builds expire after 7 days. Refresh or reinstall Verse before it expires so it keeps opening, and keep whatever you use to sign it on the same Wi-Fi when you do."
         ),
     ]
 
@@ -476,7 +476,7 @@ struct OnboardingView: View {
                         dismiss()
                     }
                 } label: {
-                    Text(page < steps.count - 1 ? "Continue" : "Start Using AFTERGLOW")
+                    Text(page < steps.count - 1 ? "Continue" : "Start Using Verse")
                         .font(.body.weight(.semibold))
                         .foregroundStyle(Color.black)
                         .lineLimit(1)

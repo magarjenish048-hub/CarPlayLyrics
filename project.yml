@@ -4,6 +4,12 @@ options:
   deploymentTarget:
     iOS: "26.0"
 
+# Single source of truth for versioning (applies to app + widget targets).
+settings:
+  base:
+    MARKETING_VERSION: "4.0"
+    CURRENT_PROJECT_VERSION: "7"
+
 targets:
   CarPlayLyrics:
     type: application
@@ -19,7 +25,7 @@ targets:
     info:
       path: CarPlayLyrics/Info.plist
       properties:
-        CFBundleDisplayName: AFTERGLOW
+        CFBundleDisplayName: Verse
         CFBundleIcons:
           CFBundlePrimaryIcon:
             CFBundleIconName: AppIcon
@@ -27,7 +33,7 @@ targets:
               - AppIcon60x60
         NSSupportsLiveActivities: true
         NSSupportsLiveActivitiesFrequentUpdates: true
-        NSAppleMusicUsageDescription: AFTERGLOW reads the song you are playing so it can show synced lyrics.
+        NSAppleMusicUsageDescription: Verse reads the song you are playing so it can show synced lyrics.
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
@@ -38,11 +44,11 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.personal.carplaylyrics
-        MARKETING_VERSION: "3.3"
-        CURRENT_PROJECT_VERSION: "6"
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # Emit every app-icon variant the catalog defines (full set).
+        ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: YES
     dependencies:
       - target: CarPlayLyricsWidget
 
@@ -66,8 +72,6 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.personal.carplaylyrics.widget
-        MARKETING_VERSION: "3.3"
-        CURRENT_PROJECT_VERSION: "6"
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1"
 
@@ -79,6 +83,7 @@ targets:
       - path: CarPlayLyrics/LyricsModels.swift
       - path: CarPlayLyrics/LyricsSyncEngine.swift
       - path: CarPlayLyrics/LyricsService.swift
+      - path: CarPlayLyrics/DesignSystem.swift
     dependencies:
       - target: CarPlayLyrics
     settings:

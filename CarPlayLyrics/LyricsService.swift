@@ -141,7 +141,7 @@ final class LyricsService {
 
     private func request<T: Decodable>(_ url: URL, decode type: T.Type) async -> RequestResult<T> {
         var req = URLRequest(url: url)
-        req.setValue("AFTERGLOW (personal CarPlayLyrics build)", forHTTPHeaderField: "User-Agent")
+        req.setValue("Verse (personal CarPlayLyrics build)", forHTTPHeaderField: "User-Agent")
         do {
             let (data, response) = try await session.data(for: req)
             guard let http = response as? HTTPURLResponse else { return .failed }

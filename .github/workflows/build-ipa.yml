@@ -60,6 +60,61 @@ jobs:
           cd ipa
           zip -qry ../CarPlayLyrics.ipa Payload
 
+      - name: Verify IPA contents (fails build if anything is missing)
+        run: |
+          set -euo pipefail
+          echo "== Full IPA listing =="
+          unzip -l CarPlayLyrics.ipa | tee ipa-listing.txt
+
+          fail=0
+          ok()   { echo "OK: $1"; }
+          miss() { echo "MISSING: $1"; fail=1; }
+
+          # 1. Compiled asset catalog (contains the app icons).
+          if grep -qE 'Payload/[^/]+\.app/Assets\.car' ipa-listing.txt; then ok "Assets.car"; else miss "Assets.car"; fi
+
+          # 2. Standalone iPhone icon PNGs (legacy fallback iOS also reads).
+          if grep -qE 'Payload/[^/]+\.app/AppIcon60x60@2x\.png' ipa-listing.txt; then ok "AppIcon60x60@2x.png"; else miss "AppIcon60x60@2x.png"; fi
+
+          # 3. @3x icon: standalone PNG if actool emplaced it, otherwise the
+          #    compiled @3x rendition inside Assets.car (Xcode 26 actool may
+          #    not emit a standalone @3x PNG; iOS reads icons from Assets.car,
+          #    proven against SideStore/AltStore reference IPAs).
+          if grep -qE 'Payload/[^/]+\.app/AppIcon60x60@3x\.png' ipa-listing.txt; then
+            ok "AppIcon60x60@3x.png (standalone)"
+          else
+            mkdir -p verify-ipa && cd verify-ipa
+            unzip -o -q ../CarPlayLyrics.ipa 'Payload/*.app/Assets.car'
+            APP=$(ls -d Payload/*.app)
+            if grep -q 'AppIcon60x60@3x' "$APP/Assets.car"; then
+              ok "AppIcon60x60@3x (compiled rendition inside Assets.car)"
+            else
+              miss "AppIcon60x60@3x (neither standalone PNG nor Assets.car rendition)"
+            fi
+            cd ..
+          fi
+
+          # 4. Widget extension.
+          if grep -qE 'Payload/[^/]+\.app/PlugIns/[^/]+\.appex' ipa-listing.txt; then ok "widget .appex"; else miss "widget .appex"; fi
+
+          # 5. Entitlements: this is an unsigned archive (no embedded profile),
+          #    so verify the entitlements were APPLIED via the generated
+          #    project: CODE_SIGN_ENTITLEMENTS build setting present for the
+          #    targets, and both generated entitlements files carry the App Group.
+          if grep -q 'CODE_SIGN_ENTITLEMENTS' CarPlayLyrics.xcodeproj/project.pbxproj \
+             && grep -q 'group.com.personal.carplaylyrics' CarPlayLyrics/CarPlayLyrics.entitlements \
+             && grep -q 'group.com.personal.carplaylyrics' CarPlayLyricsWidget/CarPlayLyricsWidget.entitlements; then
+            ok "entitlements applied (CODE_SIGN_ENTITLEMENTS + App Group in app & widget entitlements)"
+          else
+            miss "entitlements (CODE_SIGN_ENTITLEMENTS / App Group)"
+          fi
+
+          if [ "$fail" -ne 0 ]; then
+            echo "== IPA VERIFICATION FAILED =="
+            exit 1
+          fi
+          echo "== IPA verification passed =="
+
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         with:

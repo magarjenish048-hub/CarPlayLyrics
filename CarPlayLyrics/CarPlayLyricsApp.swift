@@ -384,7 +384,7 @@ struct NowPlayingTab: View {
 
             AGConstrainedScroll(alignment: .center, spacing: 16, topPadding: 14) {
                 VStack(spacing: 12) {
-                    Text("A F T E R G L O W")
+                    Text("V E R S E")
                         .font(AppFonts.eyebrow)
                         .tracking(3)
                         .foregroundStyle(AppColors.textSecondary)
@@ -1154,7 +1154,7 @@ struct LibraryTab: View {
                     guidance(
                         icon: "music.note",
                         title: "Your songs, one tap away",
-                        body: "AFTERGLOW only reads titles, artists and artwork — nothing leaves your iPhone."
+                        body: "Verse only reads titles, artists and artwork — nothing leaves your iPhone."
                     )
                     Button {
                         haptic()
@@ -1835,7 +1835,7 @@ struct SettingsTab: View {
     private var aboutCard: some View {
         GlassCard {
             VStack(alignment: .leading, spacing: 8) {
-                Text("A F T E R G L O W")
+                Text("V E R S E")
                     .font(AppFonts.eyebrow)
                     .tracking(2.4)
                     .foregroundStyle(theme.color)

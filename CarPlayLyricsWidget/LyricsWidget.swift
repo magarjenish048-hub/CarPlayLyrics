@@ -27,7 +27,7 @@ struct LyricsEntry: TimelineEntry {
 
     static let placeholder = LyricsEntry(
         date: Date(),
-        trackTitle: "AFTERGLOW",
+        trackTitle: "Verse",
         artistName: "Play a song, tap Start Sync",
         currentLine: "Lyrics will appear here",
         nextLine: "",
@@ -203,7 +203,7 @@ struct LyricsWidgetView: View {
                     .frame(width: 5, height: 5)
                     .offset(x: 3, y: 3)
             }
-            Text("AFTERGLOW")
+            Text("VERSE")
                 .font(.system(size: 10, weight: .bold, design: .rounded))
                 .tracking(1.6)
                 .foregroundStyle(.white.opacity(0.65))
@@ -242,7 +242,7 @@ struct LyricsWidget: Widget {
         StaticConfiguration(kind: kind, provider: LyricsProvider()) { entry in
             LyricsWidgetView(entry: entry)
         }
-        .configurationDisplayName("AFTERGLOW Lyrics")
+        .configurationDisplayName("Verse Lyrics")
         .description("Current lyric and next line. Add it to the CarPlay Dashboard for lyrics in the car.")
         // systemSmall is the CarPlay Dashboard size (iOS 26); medium is
         // for the iPhone Home Screen. No disfavoredLocations: CarPlay

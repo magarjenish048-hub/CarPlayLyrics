@@ -8,8 +8,9 @@ targets:
   CarPlayLyrics:
     type: application
     platform: iOS
-    sources: [CarPlayLyrics]
-    resources: [Assets.xcassets]
+    sources:
+      - CarPlayLyrics
+      - Assets.xcassets
     entitlements:
       path: CarPlayLyrics/CarPlayLyrics.entitlements
       properties:

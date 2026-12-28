@@ -1,6 +1,7 @@
 import ActivityKit
 import WidgetKit
 import SwiftUI
+import UIKit
 
 // AFTERGLOW Live Activity — realistic free CarPlay presentation.
 // This is a compact lyric card (lock screen / CarPlay dashboard /
@@ -31,8 +32,18 @@ struct LyricsLiveActivity: Widget {
                     Self.livePill(isPlaying: context.state.isPlaying)
                 }
 
-                Text(context.state.currentLine)
-                    .font(AppFonts.carplayActive)
+                HStack(alignment: .top, spacing: 12) {
+                    if let data = UserDefaults(suiteName: "group.com.personal.carplaylyrics")?.data(forKey: "lyricsArtwork"),
+                       let img = UIImage(data: data) {
+                        Image(uiImage: img)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: 52, height: 52)
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(context.state.currentLine)
+                            .font(AppFonts.carplayActive)
                     .foregroundStyle(AppColors.textPrimary)
                     .lineLimit(2)
                     .lineSpacing(-1)
@@ -41,15 +52,28 @@ struct LyricsLiveActivity: Widget {
                     .contentTransition(.opacity)
                     .animation(.easeInOut(duration: 0.25), value: context.state.currentLine)
 
-                if !context.state.nextLine.isEmpty {
-                    Text(context.state.nextLine)
-                        .font(AppFonts.carplayNext)
-                        .foregroundStyle(AppColors.textSecondary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentTransition(.opacity)
-                        .animation(.easeInOut(duration: 0.25), value: context.state.nextLine)
+                        if !context.state.nextLine.isEmpty {
+                            Text(context.state.nextLine)
+                                .font(AppFonts.carplayNext)
+                                .foregroundStyle(AppColors.textSecondary)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentTransition(.opacity)
+                                .animation(.easeInOut(duration: 0.25), value: context.state.nextLine)
+                        }
+                        if context.state.isPlainLyrics {
+                            Text("Plain lyrics · not timed")
+                                .font(.caption2)
+                                .foregroundStyle(AppColors.textMuted)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+
+                if context.state.progress >= 0 {
+                    ProgressView(value: context.state.progress)
+                        .tint(AppColors.accent)
                 }
             }
             .padding(15)
@@ -70,6 +94,7 @@ struct LyricsLiveActivity: Widget {
                     .strokeBorder(Color.white.opacity(0.10), lineWidth: AppMetrics.hairline)
             )
             .activityBackgroundTint(.clear)
+            .widgetURL(URL(string: "carplaylyrics://lyrics"))
             .activitySystemActionForegroundColor(AppColors.accent)
 
         } dynamicIsland: { context in

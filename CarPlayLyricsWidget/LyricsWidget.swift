@@ -18,7 +18,6 @@ struct LyricsWidgetEntry: TimelineEntry {
             artistName: "M83",
             currentLine: "Waiting on the city lights",
             nextLine: "to show me where the night ends",
-            prevLine: "",
             isPlaying: true,
             playheadAtWrite: 6.0,
             writtenAt: .now,
@@ -96,7 +95,7 @@ struct LyricsWidgetProvider: TimelineProvider {
             return LyricsWidgetEntry(
                 date: date, snapshot: s,
                 currentLine: s.currentLine, nextLine: s.nextLine,
-                prevLine: s.prevLine,
+                prevLine: "",
                 artwork: loadArtwork()
             )
         }

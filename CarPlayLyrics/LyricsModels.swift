@@ -1,10 +1,22 @@
 import Foundation
 import ActivityKit
 
+/// One timed word inside an enhanced-LRC line: `[00:12.34] <00:12.34>word <00:12.80>next`
+struct LyricWord: Identifiable, Hashable, Codable {
+    var id: String { "\(timestamp)-\(text)" }
+    let timestamp: TimeInterval
+    let text: String
+}
+
 struct LyricLine: Identifiable, Hashable {
     let id = UUID()
     let timestamp: TimeInterval
     let text: String
+    /// Empty for normal line-synced LRC; filled for enhanced (word) LRC.
+    var words: [LyricWord] = []
+    /// True when this line came from plain (untimed) lyrics. Timestamps are
+    /// then only a rough reading pace, never presented as real sync.
+    var isPlain: Bool = false
 }
 
 struct LyricsActivityAttributes: ActivityAttributes {
@@ -12,6 +24,9 @@ struct LyricsActivityAttributes: ActivityAttributes {
         var currentLine: String
         var nextLine: String
         var isPlaying: Bool
+        /// 0...1 through the song, -1 when duration is unknown.
+        var progress: Double = -1
+        var isPlainLyrics: Bool = false
     }
 
     var trackTitle: String
@@ -20,24 +35,28 @@ struct LyricsActivityAttributes: ActivityAttributes {
 
 // MARK: - Widget snapshot (shared app <-> widget via App Group)
 
-/// One lyric line in a form the widget decodes without app helpers.
 struct TimedLine: Codable, Hashable {
-    var t: Double   // timestamp (seconds)
-    var s: String   // text
+    var t: Double
+    var s: String
 }
 
-/// Everything the dashboard/Home Screen widget needs to compute the
-/// current line on its own between app refreshes (self-ticking timeline).
 struct LyricsWidgetSnapshot: Codable {
     var trackTitle: String
     var artistName: String
-    var currentLine: String     // used when there are no timed lines
+    var currentLine: String
     var nextLine: String
-    /// Line before the current one (Spotify-style 3-line stack).
-    var prevLine: String
     var isPlaying: Bool
-    /// Effective playhead (elapsed + offset) at the instant `writtenAt`.
     var playheadAtWrite: Double
     var writtenAt: Date
     var lines: [TimedLine]
+}
+
+// MARK: - Library history (recently played / favourites, on-device only)
+
+struct TrackRef: Codable, Hashable, Identifiable {
+    var id: String { key }
+    var key: String { "\(artist.lowercased())|\(title.lowercased())" }
+    let title: String
+    let artist: String
+    var lastPlayed: Date
 }

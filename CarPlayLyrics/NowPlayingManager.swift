@@ -74,12 +74,22 @@ final class NowPlayingManager: ObservableObject {
     private let spotify = SpotifyService.shared
     private var lines: [LyricLine] = []
     private var timer: Timer?
-    private var currentTickInterval: TimeInterval = 0
+    // Monotonic playback anchor: while playing, position is always
+    // anchorPos + (systemUptime - anchorUptime); while paused the anchor
+    // is frozen. Ticks only wake the UI — the line resolves from the
+    // anchor, so lock screen / Maps / timer coalescing cannot cause drift.
+    private var anchorPos: TimeInterval = 0
+    private var anchorUptime: TimeInterval = 0
+    private var anchorPlaying = false
+    /// Lyric-time of the next line/word event; drives adaptive wake scheduling.
+    private var nextEventAt: TimeInterval?
+    /// One tick at a time: a request during a long fetch is replayed once.
+    private var tickInFlight = false
+    private var tickPending = false
     private var activity: Activity<LyricsActivityAttributes>?
     private var lastLoadedKey: String = ""
     private var lastSpotifyPoll: Date = .distantPast
     private var lastElapsed: TimeInterval = 0
-    private var lastSampleDate: Date = .distantPast
     private var lastIsPlaying = false
     private var lastSpotifyArtURL: String?
     private var lyricRequestID = 0
@@ -105,22 +115,21 @@ final class NowPlayingManager: ObservableObject {
         loadHistory()
         loadLocalLibrary()
         observeScreens()
+        observePlaybackNotifications()
     }
 
     // MARK: - Sync lifecycle
 
     func startSync() {
         isSyncing = true
-        restartTimer(interval: tickInterval(forPlaying: true))
         Task { await tick() }
     }
 
     func stopSync() {
         isSyncing = false
         isPlayingNow = false
-        timer?.invalidate()
-        timer = nil
-        currentTickInterval = 0
+        tickPending = false
+        stopWake()
         pushWidgetSnapshot(playhead: lastElapsed + offset)
         Task {
             await activity?.end(dismissalPolicy: .immediate)
@@ -129,30 +138,29 @@ final class NowPlayingManager: ObservableObject {
         }
     }
 
-    /// Battery: fast only while playing with timed lyrics; slow when
-    /// paused/plain; slowest when nothing is detected.
-    private func tickInterval(forPlaying playing: Bool) -> TimeInterval {
-        if playing && lyricState == .ready { return hasWordTiming && wordKaraokeEnabled ? 0.25 : 0.4 }
-        if playing { return 1.0 }
-        return 2.5
-    }
-
-    private func restartTimer(interval: TimeInterval) {
-        guard abs(interval - currentTickInterval) > 0.01 else { return }
-        currentTickInterval = interval
+    /// Battery: a one-shot wake chained from the previous tick, scheduled
+    /// to land just before the next lyric event (`nextWakeInterval`).
+    /// Nothing repeats on its own and nothing runs while paused.
+    private func scheduleWake(after interval: TimeInterval) {
         timer?.invalidate()
-        timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
+        let t = Timer.scheduledTimer(withTimeInterval: interval, repeats: false) { [weak self] _ in
             Task { @MainActor in await self?.tick() }
         }
-        timer?.tolerance = interval * 0.2
+        t.tolerance = min(0.1, interval * 0.2)
+        timer = t
+    }
+
+    private func stopWake() {
+        timer?.invalidate()
+        timer = nil
     }
 
     func handleScenePhase(_ phase: ScenePhase) {
         switch phase {
         case .active:
             guard isSyncing else { return }
-            currentTickInterval = 0
-            restartTimer(interval: tickInterval(forPlaying: lastIsPlaying))
+            // Immediate re-sync from the anchor; the tick re-schedules
+            // the next wake itself (nil while paused).
             Task { await tick() }
         case .background, .inactive:
             break
@@ -169,8 +177,28 @@ final class NowPlayingManager: ObservableObject {
             let observer = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 Task { @MainActor in
                     guard let self, self.isSyncing else { return }
-                    self.currentTickInterval = 0
-                    self.restartTimer(interval: self.tickInterval(forPlaying: self.lastIsPlaying))
+                    await self.tick()
+                }
+            }
+            screenObservers.append(observer)
+        }
+    }
+
+    /// Pause/resume/track changes wake the tick as events instead of a
+    /// polling timer, so NO timer runs while playback is paused (battery).
+    /// Apple Music and the system Now Playing surface post these; Spotify
+    /// resume is picked up on the next scene/screen event (documented
+    /// honest limit — polling stays stopped while paused per spec).
+    private func observePlaybackNotifications() {
+        musicPlayer.beginGeneratingPlaybackNotifications()
+        let center = NotificationCenter.default
+        for name in [
+            Notification.Name("MPMusicPlayerControllerPlaybackStateDidChangeNotification"),
+            Notification.Name("MPMusicPlayerControllerNowPlayingItemDidChangeNotification"),
+        ] {
+            let observer = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in
+                    guard let self, self.isSyncing else { return }
                     await self.tick()
                 }
             }
@@ -280,7 +308,8 @@ final class NowPlayingManager: ObservableObject {
         source = .manual
         lastLoadedKey = "manual|\(title)|\(artist)"
         applyRememberedOffset()
-        await loadLyrics(for: title, artist: artist)
+        // Manual lookup always bypasses the 7-day negative cache.
+        await loadLyrics(for: title, artist: artist, bypassNegativeCache: true)
         recordPlayed(title: title, artist: artist)
         applyLines(elapsed: lastElapsed, isPlaying: true)
     }
@@ -291,7 +320,8 @@ final class NowPlayingManager: ObservableObject {
         let title = parts.count >= 3 ? String(parts[1]) : String(parts[0])
         let artist = parts.count >= 3 ? String(parts[2]) : String(parts[1])
         Task {
-            await loadLyrics(for: title, artist: artist)
+            // Manual retry always bypasses the 7-day negative cache.
+            await loadLyrics(for: title, artist: artist, bypassNegativeCache: true)
             applyLines(elapsed: lastElapsed, isPlaying: lastIsPlaying)
         }
     }
@@ -309,10 +339,27 @@ final class NowPlayingManager: ObservableObject {
 
     // MARK: - Main tick
 
+    /// Single-flight wrapper: events arriving during a long fetch are
+    /// replayed once the current pass finishes (no lost resume/track
+    /// events, no overlapping wake chains).
     private func tick(refreshTracks: Bool = true) async {
+        guard isSyncing else { stopWake(); return }
+        if tickInFlight { tickPending = true; return }
+        tickInFlight = true
+        await performTick(refreshTracks: refreshTracks)
+        tickInFlight = false
+        if tickPending {
+            tickPending = false
+            await tick(refreshTracks: refreshTracks)
+        }
+    }
+
+    private func performTick(refreshTracks: Bool = true) async {
         var title: String?
         var artist: String?
         var position: Double = 0
+        /// True when `position` was freshly reported by the source this tick.
+        var didSample = false
         var playing = false
         var usedSource: AudioSource = source
         var trackDuration: Double = 0
@@ -325,12 +372,12 @@ final class NowPlayingManager: ObservableObject {
             trackDuration = item.playbackDuration
             playing = true
             usedSource = .appleMusic
+            didSample = true
         } else if spotify.isConnected {
             if Date().timeIntervalSince(lastSpotifyPoll) >= 2.0 {
                 lastSpotifyPoll = Date()
                 if let snap = await spotify.currentlyPlaying() {
                     lastElapsed = snap.elapsed
-                    lastSampleDate = Date()
                     lastIsPlaying = snap.isPlaying
                     lastSpotifyArtURL = snap.artworkURL
                     title = snap.track
@@ -338,14 +385,15 @@ final class NowPlayingManager: ObservableObject {
                     position = snap.elapsed
                     playing = snap.isPlaying
                     usedSource = .spotify
+                    didSample = true
                 }
             }
             if title == nil, source == .spotify, lastIsPlaying {
                 title = currentTrack
                 artist = currentArtist
-                position = lastElapsed + Date().timeIntervalSince(lastSpotifyPoll)
                 playing = true
                 usedSource = .spotify
+                // No fresh sample: position comes from the anchor below.
             }
         }
 
@@ -356,30 +404,61 @@ final class NowPlayingManager: ObservableObject {
             trackDuration = item.playbackDuration
             playing = musicPlayer.playbackState == .playing
             usedSource = .appleMusic
+            didSample = true
         }
 
         guard let title else {
             lastIsPlaying = false
             isPlayingNow = false
-            restartTimer(interval: tickInterval(forPlaying: false))
+            if currentTrack == "No Song Playing" {
+                // Waiting for a track: slow probe (playback notifications
+                // and scene/screen events also wake us).
+                scheduleWake(after: 2.5)
+            } else {
+                // Track loaded but nothing to sample and not playing:
+                // NO timer while paused.
+                stopWake()
+            }
             return
         }
 
-        // Seek/skip recovery: position jumped, trust the new position now.
-        let seeked = LyricsSyncEngine.isSeek(
-            previousPosition: lastElapsed,
-            previousSampleDate: lastSampleDate,
-            newPosition: position,
-            wasPlaying: lastIsPlaying
-        )
-        _ = seeked // applyLines below already re-resolves from position
+        // Monotonic anchor: predict position from the last fresh sample
+        // plus elapsed monotonic time (frozen while paused), then fold in
+        // the fresh report if there is one.
+        let uptime = ProcessInfo.processInfo.systemUptime
+        let predicted = anchorPlaying ? anchorPos + (uptime - anchorUptime) : anchorPos
+        let resolved: TimeInterval
+        if didSample {
+            let kind = LyricsSyncEngine.classifySample(
+                reported: position,
+                predicted: predicted,
+                wasPlaying: lastIsPlaying,
+                isPlaying: playing
+            )
+            #if DEBUG
+            if kind == .seek {
+                print("[Verse] seek \(String(format: "%.1f", position - predicted))s from anchor — snapped")
+            }
+            #endif
+            // Every kind re-anchors to the reported position here: a seek
+            // snaps and drift corrects silently in this same update — the
+            // line below resolves from `resolved`, so there is never an
+            // extra hop and never an oscillation between two lines.
+            anchorPos = position
+            anchorUptime = uptime
+            anchorPlaying = playing
+            resolved = position
+        } else {
+            // Between Spotify polls: monotonic extrapolation; stays frozen
+            // automatically while the anchor is paused.
+            resolved = predicted
+        }
 
-        lastElapsed = position
-        lastSampleDate = Date()
+        lastElapsed = resolved
         lastIsPlaying = playing
-        elapsed = position
+        elapsed = resolved
         if trackDuration > 0 { duration = trackDuration }
-        progress = duration > 0 ? min(1, max(0, position / duration)) : -1
+        progress = duration > 0 ? min(1, max(0, resolved / duration)) : -1
         source = usedSource
 
         let trackKey = "\(title)|\(artist ?? "")"
@@ -394,11 +473,26 @@ final class NowPlayingManager: ObservableObject {
             await refreshArtwork()
         }
 
-        applyLines(elapsed: position, isPlaying: playing)
-        restartTimer(interval: tickInterval(forPlaying: playing))
+        applyLines(elapsed: resolved, isPlaying: playing)
+
+        // Adaptive wake: land just before the next lyric event (line or
+        // karaoke word), slow mid-line, and NO timer at all when paused.
+        if let next = LyricsSyncEngine.nextWakeInterval(
+            playing: playing,
+            hasTrack: true,
+            position: resolved + offset,
+            nextEventAt: nextEventAt
+        ) {
+            scheduleWake(after: next)
+        } else {
+            stopWake()
+        }
     }
 
-    private func loadLyrics(for title: String, artist: String, duration: Double? = nil) async {
+    private func loadLyrics(
+        for title: String, artist: String, duration: Double? = nil,
+        bypassNegativeCache: Bool = false
+    ) async {
         lyricRequestID += 1
         let requestID = lyricRequestID
         lyricState = .loading
@@ -425,7 +519,10 @@ final class NowPlayingManager: ObservableObject {
             return
         }
 
-        let result = await lyricsService.fetch(track: title, artist: artist, duration: duration)
+        let result = await lyricsService.fetch(
+            track: title, artist: artist, duration: duration,
+            bypassNegativeCache: bypassNegativeCache
+        )
         guard requestID == lyricRequestID else { return }
         switch result {
         case .lines(let fetched, let isPlain):
@@ -451,6 +548,7 @@ final class NowPlayingManager: ObservableObject {
 
     private func applyLines(elapsed position: TimeInterval, isPlaying: Bool) {
         isPlayingNow = isPlaying
+        nextEventAt = nil
         let snap = LyricsSyncEngine.snapshot(lines: lines, position: position, offset: offset)
         if snap.hasLines {
             lines = snap.lines
@@ -463,6 +561,25 @@ final class NowPlayingManager: ObservableObject {
                 currentWords = []
             }
             activeWordIndex = wordKaraokeEnabled ? snap.activeWordIndex : nil
+
+            // Next lyric event (line boundary or karaoke word) — the wake
+            // schedule lands just before it instead of polling blind.
+            let effective = position + offset
+            var next: TimeInterval?
+            if let index = snap.currentIndex, snap.lines.indices.contains(index) {
+                let line = snap.lines[index]
+                if wordKaraokeEnabled, let w = snap.activeWordIndex,
+                   line.words.indices.contains(w + 1) {
+                    next = line.words[w + 1].timestamp
+                }
+                if index + 1 < snap.lines.count {
+                    let t = snap.lines[index + 1].timestamp
+                    next = next.map { min($0, t) } ?? t
+                }
+            } else {
+                next = snap.lines.first?.timestamp
+            }
+            nextEventAt = next.map { max($0, effective) }
         } else if case .error = lyricState {
             currentWords = []
             activeWordIndex = nil
@@ -571,8 +688,15 @@ final class NowPlayingManager: ObservableObject {
     // MARK: - Widget + Live Activity
 
     private func pushWidgetSnapshot(playhead: Double) {
-        let signature = "\(currentTrack)|\(isPlayingNow)|\(lines.count)|\(offset)"
-        let needsReload = signature != lastWidgetSignature
+        // Batched: write + reload only when widget-visible state actually
+        // changed (WidgetKit reload budget). The widget extrapolates the
+        // playhead from writtenAt between writes, so line advances still
+        // land on time without per-tick disk writes. The fingerprint makes
+        // re-fetched lyrics for the same track propagate too.
+        var fingerprint = 0
+        for line in lines { fingerprint = fingerprint &* 31 &+ line.timestamp.hashValue &+ line.text.hashValue }
+        let signature = "\(currentTrack)|\(currentArtist)|\(isPlayingNow)|\(lines.count)|\(fingerprint)|\(currentLine)|\(nextLine)|\(offset)"
+        guard signature != lastWidgetSignature else { return }
         lastWidgetSignature = signature
         let snapshot = LyricsWidgetSnapshot(
             trackTitle: currentTrack,
@@ -586,17 +710,14 @@ final class NowPlayingManager: ObservableObject {
         )
         guard let data = try? JSONEncoder().encode(snapshot) else { return }
         sharedDefaults?.set(data, forKey: "lyricsSnapshot")
-        if needsReload {
-            WidgetCenter.shared.reloadTimelines(ofKind: "LyricsWidget")
-        }
+        WidgetCenter.shared.reloadTimelines(ofKind: "LyricsWidget")
     }
 
     private func updateOrStartLiveActivity(isPlaying: Bool) {
         guard isSyncing else { return }
-        // Throttle: only push when line/state changes or progress moves
-        // a visible bucket. Saves battery and ActivityKit budget.
-        let progressBucket = progress < 0 ? -1 : Int(progress * 50)
-        let signature = "\(currentTrack)|\(currentLine)|\(nextLine)|\(isPlaying)|\(progressBucket)|\(lyricState == .plain)"
+        // Throttle: push ONLY when the line changes or play/pause flips —
+        // never on a timer or a progress bucket (ActivityKit + battery).
+        let signature = "\(currentTrack)|\(currentLine)|\(nextLine)|\(isPlaying)|\(showUpcomingLine)|\(lyricState == .plain)"
         guard signature != lastActivitySignature else { return }
         lastActivitySignature = signature
 

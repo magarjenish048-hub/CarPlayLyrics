@@ -47,7 +47,12 @@ final class LyricsService {
 
     // MARK: - Public API
 
-    func fetch(track: String, artist: String, duration: Double? = nil) async -> LyricsFetchResult {
+    /// `bypassNegativeCache` is for manual retry / manual lookup: a user
+    /// explicitly asking again must always get a real search.
+    func fetch(
+        track: String, artist: String, duration: Double? = nil,
+        bypassNegativeCache: Bool = false
+    ) async -> LyricsFetchResult {
         let url = cacheURL(track: track, artist: artist)
 
         // 1. Disk cache: instant, works offline, survives SideStore refresh.
@@ -57,11 +62,19 @@ final class LyricsService {
             if case .lines = result { return result }
         }
 
-        // 2. Exact, then cleaned-title lookups.
+        // 2. Negative cache: a known miss from the last 7 days — do not
+        //    re-search on every play (manual lookup/retry bypasses this).
+        if !bypassNegativeCache, isNegativelyCached(track: track, artist: artist) {
+            return .notFound
+        }
+
+        // 3. Exact, then cleaned-title lookups.
         var sawNetworkFailure = false
         for candidate in Self.titleCandidates(track) {
             switch await get(track: candidate, artist: artist) {
             case .found(let response):
+                // nil = record exists but no usable lyrics; try the next
+                // candidate before deciding (instrumental may differ).
                 if let result = cacheAndReturn(response, at: url) { return result }
             case .notFound:
                 continue
@@ -70,12 +83,15 @@ final class LyricsService {
             }
         }
 
-        // 3. Search fallback, scored.
+        // 4. Search fallback, scored.
         switch await search(track: track, artist: artist, duration: duration) {
         case .found(let response):
             if let result = cacheAndReturn(response, at: url) { return result }
+            recordMiss(track: track, artist: artist)
             return .notFound
         case .notFound:
+            // Never negative-cache a transient network failure.
+            if !sawNetworkFailure { recordMiss(track: track, artist: artist) }
             return sawNetworkFailure ? .failed : .notFound
         case .failed:
             return .failed
@@ -159,6 +175,7 @@ final class LyricsService {
         if let data = try? JSONEncoder().encode(response) {
             try? data.write(to: url, options: .atomic)
         }
+        enforceCacheCap()
         return result
     }
 
@@ -196,16 +213,34 @@ final class LyricsService {
     static func cleanTitle(_ track: String) -> String {
         var title = track
         let suffixPatterns = [
-            #"\s*[\(\[][^\)\]]*(feat\.?|ft\.?|remix|live|remaster(ed)?|version|edit|acoustic|sped up|slowed|explicit|clean|radio|single|deluxe|bonus)[^\)\]]*[\)\]]"#,
+            // Bracketed noise: (Official Video), [Lyrics], (Audio), (Live),
+            // movie/album tags — only removed when the bracket holds noise.
+            #"\s*[\(\[][^\)\]]*(feat\.?|ft\.?|remix|live|remaster(ed)?|version|edit|acoustic|sped up|slowed|explicit|clean|radio|single|deluxe|bonus|official|video|lyrics|audio|visuali[sz]er|hd|4k|movie|film|album|mv)[^\)\]]*[\)\]]"#,
+            // Dash suffixes: "Song - Remix", "Song - Live at ..."
             #"\s*-\s*(remix|live|remaster(ed)?|radio edit|single version|acoustic|sped up|slowed).*+$"#,
+            // Trailing "feat. ..." without brackets.
             #"\s+(feat\.?|ft\.?)\s+.+$"#,
+            // Pipe suffixes: "Song | Official Audio".
+            #"\s*\|.*+$"#,
         ]
         for pattern in suffixPatterns {
             title = title.replacingOccurrences(
                 of: pattern, with: "", options: [.regularExpression, .caseInsensitive]
             )
         }
-        return title.trimmingCharacters(in: .whitespaces)
+        // Smart quotes -> ASCII so lookups see a plain title.
+        title = title
+            .replacingOccurrences(of: "\u{201C}", with: "\"")
+            .replacingOccurrences(of: "\u{201D}", with: "\"")
+            .replacingOccurrences(of: "\u{2018}", with: "'")
+            .replacingOccurrences(of: "\u{2019}", with: "'")
+        // Collapse extra whitespace.
+        title = title.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+        // Trim whitespace AND stray surrounding quotes (display keeps the
+        // original title; only the lookup candidate is cleaned).
+        return title.trimmingCharacters(
+            in: CharacterSet(charactersIn: " \"'\u{201C}\u{201D}\u{2018}\u{2019}")
+        )
     }
 
     static func primaryArtist(_ artist: String) -> String {
@@ -227,13 +262,36 @@ final class LyricsService {
             .joined(separator: " ")
     }
 
-    private static func score(
+    /// Comparison-only normalization for Hindi/Punjabi romanization
+    /// variants (ph/f, v/w, j/z, aa/a, ee/i, oo/u, trailing h). Applied
+    /// to BOTH sides of a match — never displayed, never used for cache
+    /// keys; the original title is always kept for display.
+    static func romanKey(_ s: String) -> String {
+        var k = normalized(s)
+        k = k.replacingOccurrences(of: "ph", with: "f")
+        k = k.replacingOccurrences(of: "w", with: "v")
+        k = k.replacingOccurrences(of: "j", with: "z")
+        k = k.replacingOccurrences(of: "ee", with: "i")
+        k = k.replacingOccurrences(of: "oo", with: "u")
+        // Doubled vowels collapse: aa -> a, ii -> i, uu -> u.
+        k = k.replacingOccurrences(of: #"([aeiou])\1"#, with: "$1", options: .regularExpression)
+        // Trailing h variants: "prabh" ~ "prab".
+        k = k.replacingOccurrences(of: #"h(?=\s|$)"#, with: "", options: .regularExpression)
+        return k
+    }
+
+    /// Score a search candidate. Duration closeness only helps when the
+    /// caller knows the duration — Apple Music exposes playbackDuration;
+    /// the Spotify web-API path never does, so duration scoring is
+    /// Apple-Music-only there (documented limit, not hidden).
+    /// Internal (not private) so unit tests can assert scoring directly.
+    static func score(
         _ candidate: LRCLibResponse, track: String, artist: String, duration: Double?
     ) -> Double {
-        let wantTitle = normalized(cleanTitle(track))
-        let gotTitle = normalized(cleanTitle(candidate.trackName ?? ""))
-        let wantArtist = normalized(primaryArtist(artist))
-        let gotArtist = normalized(primaryArtist(candidate.artistName ?? ""))
+        let wantTitle = romanKey(cleanTitle(track))
+        let gotTitle = romanKey(cleanTitle(candidate.trackName ?? ""))
+        let wantArtist = romanKey(primaryArtist(artist))
+        let gotArtist = romanKey(primaryArtist(candidate.artistName ?? ""))
         guard !gotTitle.isEmpty else { return 0 }
 
         var score = 0.0
@@ -336,6 +394,11 @@ final class LyricsService {
 
     // MARK: - Cache helpers
 
+    /// Positive cache cap (LRU-ish: oldest by write date goes first) so
+    /// the disk cache can never grow without bound.
+    private static let cacheMaxEntries = 200
+    private static let cacheMaxBytes = 10 * 1024 * 1024
+
     private func cacheURL(track: String, artist: String) -> URL {
         let raw = "\(artist)|\(track)".lowercased()
         let alnum = CharacterSet.alphanumerics
@@ -352,9 +415,98 @@ final class LyricsService {
         try? data.write(to: cacheURL(track: track, artist: artist), options: .atomic)
     }
 
+    /// Wipes positive AND negative entries (spec: clearLyricsCache must
+    /// clear both).
     func clearCache() {
+        negativeLock.lock()
+        negativeExpiry = [:]
+        negativeLoaded = true // dir is about to be emptied; stay "loaded"
+        negativeLock.unlock()
         let fm = FileManager.default
         guard let items = try? fm.contentsOfDirectory(at: cacheDir, includingPropertiesForKeys: nil) else { return }
         for url in items { try? fm.removeItem(at: url) }
+    }
+
+    // MARK: - Negative cache (remember misses for 7 days)
+
+    static let negativeTTL: TimeInterval = 7 * 24 * 60 * 60
+    private var negativeExpiry: [String: TimeInterval] = [:]
+    private var negativeLoaded = false
+    private let negativeLock = NSLock()
+
+    private var negativeURL: URL { cacheDir.appendingPathComponent("NegativeCache.json") }
+
+    private func negativeKey(track: String, artist: String) -> String {
+        cacheURL(track: track, artist: artist).deletingPathExtension().lastPathComponent
+    }
+
+    private func loadNegativeLocked() {
+        guard !negativeLoaded else { return }
+        negativeLoaded = true
+        if let data = try? Data(contentsOf: negativeURL),
+           let dict = try? JSONDecoder().decode([String: TimeInterval].self, from: data) {
+            negativeExpiry = dict
+        }
+    }
+
+    private func saveNegativeLocked() {
+        if let data = try? JSONEncoder().encode(negativeExpiry) {
+            try? data.write(to: negativeURL, options: .atomic)
+        }
+    }
+
+    /// True when this track was searched and found nothing within the
+    /// last 7 days. `now` is injectable for tests.
+    func isNegativelyCached(track: String, artist: String, now: Date = Date()) -> Bool {
+        negativeLock.lock(); defer { negativeLock.unlock() }
+        loadNegativeLocked()
+        let key = negativeKey(track: track, artist: artist)
+        guard let expiry = negativeExpiry[key] else { return false }
+        if now.timeIntervalSince1970 >= expiry {
+            negativeExpiry.removeValue(forKey: key)
+            saveNegativeLocked()
+            return false
+        }
+        return true
+    }
+
+    /// Remembers a definitive miss for 7 days (never called after a
+    /// network failure). Internal so unit tests can drive the TTL logic.
+    func recordMiss(track: String, artist: String, now: Date = Date()) {
+        negativeLock.lock(); defer { negativeLock.unlock() }
+        loadNegativeLocked()
+        negativeExpiry[negativeKey(track: track, artist: artist)] =
+            now.timeIntervalSince1970 + Self.negativeTTL
+        saveNegativeLocked()
+        enforceCacheCap()
+    }
+
+    // MARK: - Positive cache cap
+
+    /// Oldest-first eviction until both the entry-count and total-size
+    /// caps hold. The negative cache file is exempt (tiny, separate).
+    /// Disk-only state, safe to call with or without `negativeLock`.
+    private func enforceCacheCap() {
+        let fm = FileManager.default
+        guard let items = try? fm.contentsOfDirectory(
+            at: cacheDir, includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey]
+        ) else { return }
+        var total = 0
+        var entries: [(url: URL, date: Date, size: Int)] = []
+        for url in items where url.lastPathComponent != negativeURL.lastPathComponent {
+            let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+            let size = values?.fileSize ?? 0
+            total += size
+            entries.append((url, values?.contentModificationDate ?? .distantPast, size))
+        }
+        guard entries.count > Self.cacheMaxEntries || total > Self.cacheMaxBytes else { return }
+        entries.sort { $0.date < $1.date }
+        var count = entries.count
+        for entry in entries {
+            if count <= Self.cacheMaxEntries && total <= Self.cacheMaxBytes { break }
+            try? fm.removeItem(at: entry.url)
+            count -= 1
+            total -= entry.size
+        }
     }
 }

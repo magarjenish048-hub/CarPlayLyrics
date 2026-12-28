@@ -86,6 +86,10 @@ enum LyricsSyncEngine {
         )
     }
 
+    /// Jump beyond this (seconds) between the anchor prediction and the
+    /// newly reported position counts as a seek and must snap immediately.
+    static let seekThreshold: TimeInterval = 1.5
+
     /// Detects a seek/skip: reported position jumped far from where the
     /// previous sample plus elapsed wall time says it should be.
     static func isSeek(
@@ -95,8 +99,59 @@ enum LyricsSyncEngine {
         wasPlaying: Bool,
         now: Date = Date()
     ) -> Bool {
-        guard wasPlaying else { return abs(newPosition - previousPosition) > 3 }
+        guard wasPlaying else { return abs(newPosition - previousPosition) > seekThreshold }
         let expected = previousPosition + now.timeIntervalSince(previousSampleDate)
-        return abs(newPosition - expected) > 3
+        return abs(newPosition - expected) > seekThreshold
+    }
+
+    // MARK: - Monotonic anchor decisions (pure, unit-tested)
+
+    /// How a freshly reported playback position relates to the monotonic
+    /// anchor prediction. The manager re-anchors in every case; the kind
+    /// decides how the visible line may change.
+    enum SampleKind: Equatable {
+        /// First sample, pause or resume: trust the reported position outright.
+        case reanchor
+        /// Reported position jumped > `seekThreshold`: snap to the correct
+        /// line in the same update.
+        case seek
+        /// Small error (< `seekThreshold`): re-anchor silently — the line
+        /// only moves if the boundary actually crossed, never oscillates.
+        case drift
+    }
+
+    static func classifySample(
+        reported: TimeInterval,
+        predicted: TimeInterval,
+        wasPlaying: Bool,
+        isPlaying: Bool
+    ) -> SampleKind {
+        // Pause/resume boundaries: the anchor is frozen or restarted from
+        // the reported position, not compared against a moving prediction.
+        guard wasPlaying, isPlaying else { return .reanchor }
+        return abs(reported - predicted) > seekThreshold ? .seek : .drift
+    }
+
+    /// Adaptive wake delay (seconds) for the next UI tick — `nil` means
+    /// "no timer at all" (paused). Wake lands just before the next lyric
+    /// event (line or karaoke word); mid-line wakes are slow and only
+    /// keep the progress readout/track-change detection alive.
+    static func nextWakeInterval(
+        playing: Bool,
+        hasTrack: Bool,
+        position: TimeInterval,
+        nextEventAt: TimeInterval?
+    ) -> TimeInterval? {
+        // No track yet: slow probe so a newly started song is noticed.
+        guard hasTrack else { return 2.5 }
+        // Paused: no timer at all. Resume comes from playback
+        // notifications / scene / screen events (see NowPlayingManager).
+        guard playing else { return nil }
+        // No timed events (loading / instrumental / error): slow probe.
+        guard let nextEventAt else { return 2.5 }
+        let toEvent = nextEventAt - position
+        // Wake ~60ms before the event so the line lands on time; clamp
+        // between 0.1s (no busy loop) and 1.0s (slow mid-line).
+        return min(max(toEvent - 0.06, 0.1), 1.0)
     }
 }

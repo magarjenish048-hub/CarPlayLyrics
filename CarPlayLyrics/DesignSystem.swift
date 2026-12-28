@@ -72,6 +72,9 @@ enum AppMetrics {
     static let screenPadding: CGFloat = 20
     static let sectionSpacing: CGFloat = 18
     static let hairline: CGFloat = 0.75
+    /// Clearance below scroll content so the floating tab bar
+    /// (height + bottom margin) never covers the last row.
+    static let tabBarClearance: CGFloat = 132
 }
 
 extension Color {
@@ -174,9 +177,19 @@ extension View {
     }
 
     /// For cards / rows / stacks: never wider than the offered width.
+    /// NOTE: leading-aligned — do NOT apply to width-capped content
+    /// (e.g. the artwork hero) or it will hug the left margin.
     func afterglowConstrained() -> some View {
         self
             .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// For width-capped content that must sit dead-centre in the
+    /// column (artwork hero, title block, progress, controls).
+    func afterglowCentered() -> some View {
+        self
+            .frame(maxWidth: .infinity, alignment: .center)
             .fixedSize(horizontal: false, vertical: true)
     }
 }

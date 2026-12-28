@@ -11,6 +11,9 @@ import UniformTypeIdentifiers
 // (afterglowWrapped / fixedSize + lineLimit + minimumScaleFactor).
 // The native floating TabView tab bar is kept as-is; only its tint follows
 // the chosen accent, with a haptic + spring on tab change.
+// v3.1: width-capped content (artwork hero) must use afterglowCentered(),
+// never afterglowConstrained() (leading-aligned — it pinned the hero to
+// the left margin), and scroll content always clears the floating tab bar.
 
 @main
 struct CarPlayLyricsApp: App {
@@ -56,7 +59,7 @@ private struct AGConstrainedScroll<Content: View>: View {
     init(alignment: HorizontalAlignment = .leading,
          spacing: CGFloat = 20,
          topPadding: CGFloat = 14,
-         bottomPadding: CGFloat = 36,
+         bottomPadding: CGFloat = AppMetrics.tabBarClearance,
          @ViewBuilder content: @escaping () -> Content) {
         self.alignment = alignment
         self.spacing = spacing
@@ -71,11 +74,18 @@ private struct AGConstrainedScroll<Content: View>: View {
                 VStack(alignment: alignment, spacing: spacing) {
                     content()
                 }
+                // Column is viewport-40 inside 20pt margins each side:
+                // total width == viewport, margins symmetrical at any
+                // width (320/393/402/430).
                 .frame(width: max(280, geo.size.width - 40),
                        alignment: alignment == .center ? .center : .leading)
                 .padding(.horizontal, AppMetrics.screenPadding)
                 .padding(.top, topPadding)
-                .padding(.bottom, bottomPadding)
+                // Never less than tab-bar clearance, whatever the caller
+                // asked for: the floating tab bar overlays scroll content
+                // on iOS 26, so the last row (controls / primary button /
+                // offset) must be scrollable fully above it.
+                .padding(.bottom, max(bottomPadding, AppMetrics.tabBarClearance))
             }
             .frame(width: geo.size.width, height: geo.size.height)
             .scrollIndicators(.hidden)
@@ -368,10 +378,11 @@ struct NowPlayingTab: View {
     private var theme: AfterglowAccent { agAccent(accentRaw) }
 
     var body: some View {
+        GeometryReader { geo in
         ZStack {
             ArtworkBackground(manager: manager)
 
-            AGConstrainedScroll(alignment: .center, spacing: 18, topPadding: 14, bottomPadding: 32) {
+            AGConstrainedScroll(alignment: .center, spacing: 16, topPadding: 14) {
                 VStack(spacing: 12) {
                     Text("A F T E R G L O W")
                         .font(AppFonts.eyebrow)
@@ -383,9 +394,12 @@ struct NowPlayingTab: View {
                 }
                 .afterglowConstrained()
 
-                artworkHero
-                    .frame(maxWidth: min(ConceptC.heroArtSize, 320))
-                    .afterglowConstrained()
+                // Responsive: never wider than the column, capped at
+                // 320, and shrinks on shorter screens so title /
+                // progress / lyric card / controls fit without crowding.
+                artworkHero(size: min(320, geo.size.width - 40,
+                                      max(236, geo.size.height * 0.335)))
+                    .afterglowCentered()
 
                 VStack(spacing: 4) {
                     Text(manager.currentTrack)
@@ -410,22 +424,21 @@ struct NowPlayingTab: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                .frame(maxWidth: .infinity)
-                .afterglowConstrained()
+                .afterglowCentered()
 
                 progressRow
-                    .afterglowConstrained()
+                    .afterglowCentered()
 
                 GlassCard {
                     lyricBlock
                         .frame(maxWidth: .infinity)
-                        .frame(minHeight: 150)
+                        .frame(minHeight: 128)
                         .afterglowConstrained()
                 }
                 .afterglowConstrained()
 
                 LyricControlsRow(manager: manager)
-                    .afterglowConstrained()
+                    .afterglowCentered()
 
                 primaryButton
                     .afterglowConstrained()
@@ -433,24 +446,27 @@ struct NowPlayingTab: View {
                     .afterglowConstrained()
             }
         }
+        }
     }
 
     // MARK: Artwork hero with reflection
 
-    private var artworkHero: some View {
-        VStack(spacing: 6) {
+    private func artworkHero(size: CGFloat) -> some View {
+        VStack(alignment: .center, spacing: 6) {
             artwork
-                .frame(maxWidth: .infinity)
-                .aspectRatio(1, contentMode: .fit)
+                .frame(width: size, height: size)
+                .clipped()
                 .shadow(color: theme.color.opacity(0.35), radius: 30, y: 14)
                 .shadow(color: .black.opacity(0.6), radius: 36, y: 18)
                 .accessibilityLabel(manager.currentArtist.isEmpty
                                     ? "Artwork for \(manager.currentTrack)"
                                     : "Artwork for \(manager.currentTrack) by \(manager.currentArtist)")
 
+            // Reflection is locked to the artwork's exact width and a
+            // short fixed height, clipped: it can never widen or shift
+            // the hero column.
             reflectionArtwork
-                .frame(maxWidth: .infinity)
-                .frame(height: 52)
+                .frame(width: size, height: 36)
                 .clipped()
                 .scaleEffect(x: 1, y: -1)
                 .mask(
@@ -504,6 +520,8 @@ struct NowPlayingTab: View {
             Image(uiImage: img)
                 .resizable()
                 .scaledToFill()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clipped()
                 .clipShape(RoundedRectangle(cornerRadius: ConceptC.artworkRadius, style: .continuous))
         } else {
             RoundedRectangle(cornerRadius: ConceptC.artworkRadius, style: .continuous)
@@ -543,10 +561,13 @@ struct NowPlayingTab: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                     .allowsTightening(true)
-                    .layoutPriority(1)
-                Spacer(minLength: 8)
             }
         }
+        // Full column width; when progress is unavailable the
+        // equalizer + label group sits centred instead of hugging
+        // the left margin.
+        .frame(maxWidth: .infinity,
+               alignment: manager.progress >= 0 ? .leading : .center)
         .padding(.horizontal, 4)
     }
 
@@ -790,7 +811,7 @@ struct LyricsTab: View {
                 .padding(.top, 14)
                 .frame(maxWidth: .infinity)
 
-                AGConstrainedScroll(alignment: .leading, spacing: 18, topPadding: 2, bottomPadding: 32) {
+                AGConstrainedScroll(alignment: .leading, spacing: 18, topPadding: 2, bottomPadding: AppMetrics.tabBarClearance) {
                 GlassCard {
                     karaokeBlock
                         .frame(maxWidth: .infinity)

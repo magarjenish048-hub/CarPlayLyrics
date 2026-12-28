@@ -3,6 +3,12 @@ import UIKit
 import MediaPlayer
 import UniformTypeIdentifiers
 
+// AFTERGLOW — free realistic redesign.
+// Same manager API and functionality as before; only the presentation changed.
+// No playback controls are shown that the app cannot actually perform:
+// the real actions are Start/Stop Sync, sync offset, retry, manual lookup,
+// library play, Spotify connect, .lrc import and cache clearing.
+
 @main
 struct CarPlayLyricsApp: App {
     @StateObject private var manager = NowPlayingManager()
@@ -14,13 +20,12 @@ struct CarPlayLyricsApp: App {
                 .preferredColorScheme(.dark)
         }
         .onChange(of: scenePhase) { _, newPhase in
-            // Spec §9.3: recover lyric sync immediately on foreground
             manager.handleScenePhase(newPhase)
         }
     }
 }
 
-// MARK: - Tab shell (Concept C)
+// MARK: - Tab shell
 
 private enum AfterglowTab: Int, CaseIterable {
     case nowPlaying, lyrics, library, settings
@@ -35,10 +40,10 @@ private enum AfterglowTab: Int, CaseIterable {
     }
     var icon: String {
         switch self {
-        case .nowPlaying: return "play.circle.fill"
-        case .lyrics: return "text.alignleft"
+        case .nowPlaying: return "music.note"
+        case .lyrics: return "quote.bubble"
         case .library: return "music.note.list"
-        case .settings: return "gearshape.fill"
+        case .settings: return "gearshape"
         }
     }
 }
@@ -58,7 +63,6 @@ struct ContentView: View {
                 .tag(AfterglowTab.lyrics)
 
             LibraryTab(manager: manager) {
-                // Tapping a library song jumps to Now Playing
                 withAnimation { tab = .nowPlaying }
             }
             .tabItem { Label(AfterglowTab.library.title, systemImage: AfterglowTab.library.icon) }
@@ -72,40 +76,47 @@ struct ContentView: View {
     }
 }
 
-// MARK: - Concept C backdrop: blurred artwork + ambient tint
+// MARK: - Backdrop: blurred artwork + warm ambient tint
 
 struct ArtworkBackground: View {
     @ObservedObject var manager: NowPlayingManager
 
     var body: some View {
         ZStack {
+            Color.black
+
             if let data = manager.artworkData, let img = UIImage(data: data) {
                 Image(uiImage: img)
                     .resizable()
                     .scaledToFill()
                     .blur(radius: ConceptC.backgroundBlur)
-                    .opacity(0.7)
+                    .opacity(0.85)
                     .transition(.opacity)
+
+                Color(hexString: manager.ambientHex)
+                    .opacity(ConceptC.ambientOpacity)
+                    .blendMode(.overlay)
             } else {
-                // No artwork yet: the old Midnight Cockpit radial glow
                 AmbientGlow()
             }
 
-            // Ambient wash derived from the artwork's average color
-            if manager.artworkData != nil {
-                Color(hexString: manager.ambientHex)
-                    .opacity(ConceptC.ambientOpacity)
-            }
-
-            // Scrim so text stays readable over any artwork
-            Color.black.opacity(ConceptC.backgroundDim)
+            // Vertical scrim: readable text top and bottom, artwork glow in the middle.
+            LinearGradient(
+                colors: [
+                    Color.black.opacity(0.55),
+                    Color.black.opacity(ConceptC.backgroundDim - 0.18),
+                    Color.black.opacity(0.82)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
         }
         .ignoresSafeArea()
-        .animation(.easeInOut(duration: 0.5), value: manager.artworkData)
+        .animation(.easeInOut(duration: 0.6), value: manager.artworkData)
     }
 }
 
-/// Standard screen scaffold: backdrop + title + scrollable content.
+/// Standard screen scaffold: backdrop + large title + scrollable content.
 struct AfterglowScreen<Content: View>: View {
     @ObservedObject var manager: NowPlayingManager
     let title: String
@@ -125,12 +136,13 @@ struct AfterglowScreen<Content: View>: View {
                     Text(title)
                         .font(ConceptC.screenTitle)
                         .foregroundStyle(AppColors.textPrimary)
-                        .padding(.top, 8)
+                        .padding(.top, 10)
                     content
                 }
-                .padding(.horizontal, AppMetrics.cardPadding)
-                .padding(.bottom, 32)
+                .padding(.horizontal, AppMetrics.screenPadding)
+                .padding(.bottom, 36)
             }
+            .scrollIndicators(.hidden)
         }
     }
 }
@@ -144,36 +156,62 @@ struct StatusPill: View {
         guard manager.isSyncing else { return "Ready" }
         return manager.isPlayingNow ? "Live on CarPlay" : "Paused"
     }
-    private var color: Color {
+    private var dotColor: Color {
         guard manager.isSyncing else { return AppColors.textMuted }
-        return manager.isPlayingNow ? AppColors.accent : AppColors.statusPaused
+        return manager.isPlayingNow ? AppColors.live : AppColors.statusPaused
     }
 
     var body: some View {
         HStack(spacing: 10) {
             HStack(spacing: 7) {
-                Circle().fill(color).frame(width: 8, height: 8)
-                Text(text).font(AppFonts.status).foregroundStyle(color)
+                Image(systemName: "car.fill")
+                    .font(.caption2)
+                    .foregroundStyle(AppColors.textSecondary)
+                Circle().fill(dotColor).frame(width: 7, height: 7)
+                Text(text)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(AppColors.textPrimary)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
-            .background(AppColors.accentSoft.opacity(manager.isSyncing ? 1 : 0), in: Capsule())
+            .padding(.horizontal, 13)
+            .padding(.vertical, 8)
+            .background(Color.black.opacity(0.35), in: Capsule())
             .overlay(Capsule().strokeBorder(AppColors.surfaceBorder, lineWidth: AppMetrics.hairline))
 
             Spacer()
 
             Text(manager.source.rawValue)
                 .font(AppFonts.timestamp)
-                .foregroundStyle(AppColors.textMuted)
+                .foregroundStyle(AppColors.textSecondary)
                 .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(AppColors.surface, in: Capsule())
+                .padding(.vertical, 7)
+                .background(Color.black.opacity(0.30), in: Capsule())
                 .overlay(Capsule().strokeBorder(AppColors.surfaceBorder, lineWidth: AppMetrics.hairline))
         }
     }
 }
 
-// MARK: - Tab 1: Now Playing (concept: cinematic, minimal controls)
+/// Shared glass text field styling (manual lookup + library search).
+struct GlassFieldStyle: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .font(.body)
+            .foregroundStyle(AppColors.textPrimary)
+            .tint(AppColors.accent)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .background(AppColors.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(AppColors.surfaceBorder, lineWidth: AppMetrics.hairline)
+            )
+    }
+}
+
+extension View {
+    func glassField() -> some View { modifier(GlassFieldStyle()) }
+}
+
+// MARK: - Tab 1: Now Playing (artwork hero + lyric hero)
 
 struct NowPlayingTab: View {
     @ObservedObject var manager: NowPlayingManager
@@ -182,40 +220,47 @@ struct NowPlayingTab: View {
         ZStack {
             ArtworkBackground(manager: manager)
 
-            VStack(spacing: 18) {
-                StatusPill(manager: manager)
-
-                // Hero artwork
-                artwork
-                    .frame(width: ConceptC.heroArtSize, height: ConceptC.heroArtSize)
-                    .shadow(color: .black.opacity(0.55), radius: 30, y: 14)
-
-                VStack(spacing: 4) {
-                    Text(manager.currentTrack)
-                        .font(ConceptC.rowTitle)
-                        .foregroundStyle(AppColors.textPrimary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                    if !manager.currentArtist.isEmpty {
-                        Text(manager.currentArtist)
-                            .font(AppFonts.status)
+            ScrollView {
+                VStack(spacing: 20) {
+                    VStack(spacing: 12) {
+                        Text("A F T E R G L O W")
+                            .font(AppFonts.eyebrow)
+                            .tracking(3)
                             .foregroundStyle(AppColors.textSecondary)
-                            .lineLimit(1)
+                        StatusPill(manager: manager)
                     }
-                }
 
-                // Lyric focus
-                lyricBlock
+                    artwork
+                        .frame(maxWidth: ConceptC.heroArtSize)
+                        .aspectRatio(1, contentMode: .fit)
+                        .shadow(color: .black.opacity(0.6), radius: 36, y: 18)
+
+                    VStack(spacing: 3) {
+                        Text(manager.currentTrack)
+                            .font(AppFonts.trackTitle)
+                            .foregroundStyle(AppColors.textPrimary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                        if !manager.currentArtist.isEmpty {
+                            Text(manager.currentArtist)
+                                .font(.body)
+                                .foregroundStyle(AppColors.accent)
+                                .lineLimit(1)
+                        }
+                    }
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
 
-                primaryButton
+                    lyricBlock
+                        .frame(maxWidth: .infinity)
+                        .frame(minHeight: 118)
 
-                offsetControl
-                    .padding(.top, 2)
+                    primaryButton
+                    offsetControl
+                }
+                .padding(.horizontal, AppMetrics.screenPadding)
+                .padding(.vertical, 14)
             }
-            .padding(.horizontal, AppMetrics.cardPadding)
-            .padding(.vertical, 12)
+            .scrollIndicators(.hidden)
         }
     }
 
@@ -228,15 +273,20 @@ struct NowPlayingTab: View {
                 .clipShape(RoundedRectangle(cornerRadius: ConceptC.artworkRadius, style: .continuous))
                 .overlay {
                     RoundedRectangle(cornerRadius: ConceptC.artworkRadius, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.12), lineWidth: AppMetrics.hairline)
+                        .strokeBorder(Color.white.opacity(0.16), lineWidth: AppMetrics.hairline)
                 }
         } else {
             RoundedRectangle(cornerRadius: ConceptC.artworkRadius, style: .continuous)
-                .fill(AppColors.surface)
+                .fill(AppColors.ambientGradient)
                 .overlay {
-                    Image(systemName: "music.note")
-                        .font(.system(size: 54, weight: .light))
-                        .foregroundStyle(AppColors.textMuted)
+                    VStack(spacing: 10) {
+                        Image(systemName: "music.note")
+                            .font(.system(size: 56, weight: .light))
+                            .foregroundStyle(AppColors.accent)
+                        Text("Play a song to begin")
+                            .font(.subheadline)
+                            .foregroundStyle(AppColors.textSecondary)
+                    }
                 }
                 .overlay {
                     RoundedRectangle(cornerRadius: ConceptC.artworkRadius, style: .continuous)
@@ -249,53 +299,56 @@ struct NowPlayingTab: View {
     private var lyricBlock: some View {
         switch manager.lyricState {
         case .loading:
-            HStack(spacing: 8) {
-                ProgressView().tint(AppColors.accent).scaleEffect(0.8)
-                Text("Fetching synced lyrics...")
+            VStack(spacing: 12) {
+                ProgressView().tint(AppColors.accent)
+                Text("Fetching synced lyrics…")
                     .font(AppFonts.companionNext)
                     .foregroundStyle(AppColors.textMuted)
             }
-            .padding(.vertical, 12)
 
         case .error:
-            VStack(spacing: 10) {
+            VStack(spacing: 12) {
                 Label(manager.currentLine, systemImage: "wifi.exclamationmark")
                     .font(AppFonts.companionNext)
                     .foregroundStyle(AppColors.statusError)
                     .multilineTextAlignment(.center)
                 retryButton
             }
-            .padding(.vertical, 8)
 
         case .instrumental:
-            VStack(spacing: 8) {
+            VStack(spacing: 10) {
                 Image(systemName: "music.note")
                     .font(.title2)
-                    .foregroundStyle(AppColors.textMuted)
+                    .foregroundStyle(AppColors.accent)
                 Text(manager.currentLine)
                     .font(AppFonts.companionNext)
                     .foregroundStyle(AppColors.textSecondary)
                     .multilineTextAlignment(.center)
             }
-            .padding(.vertical, 8)
 
         case .idle, .ready:
-            VStack(spacing: 10) {
+            VStack(spacing: 12) {
                 Text(manager.currentLine)
                     .font(ConceptC.display)
                     .foregroundStyle(AppColors.textPrimary)
                     .multilineTextAlignment(.center)
                     .lineLimit(4)
-                    .minimumScaleFactor(0.75)
+                    .minimumScaleFactor(0.7)
                     .contentTransition(.opacity)
                     .animation(.easeInOut(duration: 0.25), value: manager.currentLine)
-                    .opacity(manager.isPlayingNow || !manager.isSyncing ? 1 : 0.75)
+                    .opacity(manager.isPlayingNow || !manager.isSyncing ? 1 : 0.72)
+
+                Capsule()
+                    .fill(AppColors.sunsetGradient)
+                    .frame(width: 44, height: 4)
+
                 if !manager.nextLine.isEmpty {
                     Text(manager.nextLine)
                         .font(ConceptC.displayNext)
                         .foregroundStyle(AppColors.textSecondary)
                         .multilineTextAlignment(.center)
                         .lineLimit(2)
+                        .contentTransition(.opacity)
                         .animation(.easeInOut(duration: 0.25), value: manager.nextLine)
                 }
             }
@@ -307,11 +360,11 @@ struct NowPlayingTab: View {
             haptic()
             manager.retryLyrics()
         } label: {
-            Text("Retry")
-                .font(AppFonts.status.weight(.semibold))
+            Label("Retry", systemImage: "arrow.clockwise")
+                .font(.subheadline.weight(.semibold))
                 .foregroundStyle(AppColors.accent)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 9)
                 .background(AppColors.accentSoft, in: Capsule())
         }
         .buttonStyle(.plain)
@@ -320,77 +373,75 @@ struct NowPlayingTab: View {
     private var primaryButton: some View {
         Button {
             haptic()
-            manager.isSyncing ? manager.stopSync() : manager.startSync()
+            if manager.isSyncing { manager.stopSync() } else { manager.startSync() }
         } label: {
-            HStack(spacing: 8) {
-                Image(systemName: manager.isSyncing ? "stop.fill" : "play.fill")
-                Text(manager.isSyncing ? "Stop Sync" : "Start CarPlay Sync")
+            HStack(spacing: 9) {
+                Image(systemName: manager.isSyncing ? "stop.fill" : "arrow.triangle.2.circlepath")
+                Text(manager.isSyncing ? "Stop Sync" : "Start Sync")
                     .fontWeight(.semibold)
             }
             .font(.body)
             .foregroundStyle(manager.isSyncing ? AppColors.textPrimary : Color.black)
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 15)
+            .padding(.vertical, 16)
             .background(
-                manager.isSyncing ? AnyShapeStyle(AppColors.surface) : AnyShapeStyle(AppColors.accent),
+                manager.isSyncing ? AnyShapeStyle(AppColors.surfaceStrong) : AnyShapeStyle(Color.white),
                 in: Capsule()
             )
             .overlay(Capsule().strokeBorder(AppColors.surfaceBorder, lineWidth: AppMetrics.hairline))
+            .shadow(color: manager.isSyncing ? .clear : AppColors.accent.opacity(0.35), radius: 18, y: 8)
         }
         .buttonStyle(.plain)
     }
 
     private var offsetControl: some View {
-        GlassCard {
-            VStack(spacing: 10) {
-                HStack {
-                    Text("Sync Offset")
-                        .font(AppFonts.status.weight(.semibold))
+        VStack(spacing: 8) {
+            HStack {
+                Text("Sync Offset")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(AppColors.textSecondary)
+                Spacer()
+                Text(String(format: "%+.1fs", manager.offset))
+                    .font(AppFonts.timestamp)
+                    .foregroundStyle(abs(manager.offset) < 0.05 ? AppColors.textMuted : AppColors.accent)
+                Button {
+                    haptic()
+                    manager.resetOffset()
+                } label: {
+                    Image(systemName: "arrow.counterclockwise")
+                        .font(.caption.weight(.semibold))
                         .foregroundStyle(AppColors.textSecondary)
-                    Spacer()
-                    Text(String(format: "%+.1fs", manager.offset))
-                        .font(AppFonts.timestamp)
-                        .foregroundStyle(abs(manager.offset) < 0.05 ? AppColors.textMuted : AppColors.accent)
-                    Button {
-                        haptic()
-                        manager.resetOffset()
-                    } label: {
-                        Image(systemName: "arrow.counterclockwise")
-                            .font(.caption)
-                            .foregroundStyle(AppColors.textSecondary)
-                            .padding(7)
-                            .background(AppColors.accentSoft, in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(abs(manager.offset) < 0.05)
+                        .padding(7)
+                        .background(AppColors.surface, in: Circle())
                 }
-
-                Slider(
-                    value: Binding(
-                        get: { manager.offset },
-                        set: { manager.setOffset($0) }
-                    ),
-                    in: -2.0...2.0,
-                    step: 0.1
-                )
-                .tint(AppColors.accent)
-
-                HStack {
-                    Text("-2.0s").font(AppFonts.timestamp)
-                    Spacer()
-                    Text("Lyrics earlier").font(AppFonts.timestamp)
-                    Spacer()
-                    Text("Lyrics later").font(AppFonts.timestamp)
-                    Spacer()
-                    Text("+2.0s").font(AppFonts.timestamp)
-                }
-                .foregroundStyle(AppColors.textMuted)
+                .buttonStyle(.plain)
+                .disabled(abs(manager.offset) < 0.05)
+                .opacity(abs(manager.offset) < 0.05 ? 0.4 : 1)
             }
+
+            Slider(
+                value: Binding(
+                    get: { manager.offset },
+                    set: { manager.setOffset($0) }
+                ),
+                in: -2.0...2.0,
+                step: 0.1
+            )
+            .tint(AppColors.accent)
+
+            HStack {
+                Text("Lyrics earlier")
+                Spacer()
+                Text("Lyrics later")
+            }
+            .font(.caption2)
+            .foregroundStyle(AppColors.textMuted)
         }
+        .padding(.horizontal, 4)
     }
 }
 
-// MARK: - Tab 2: Lyrics (full-screen focus + upcoming timeline + manual lookup)
+// MARK: - Tab 2: Lyrics (karaoke focus + manual lookup)
 
 struct LyricsTab: View {
     @ObservedObject var manager: NowPlayingManager
@@ -400,73 +451,144 @@ struct LyricsTab: View {
     @State private var manualExpanded = false
 
     var body: some View {
-        AfterglowScreen(manager: manager, title: "Lyrics") {
-            StatusPill(manager: manager)
+        ZStack {
+            ArtworkBackground(manager: manager)
 
-            // Full-screen lyric focus
-            GlassCard {
-                VStack(spacing: 14) {
-                    Text(manager.currentTrack)
-                        .font(AppFonts.status)
-                        .foregroundStyle(AppColors.textMuted)
-                        .lineLimit(1)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
+                    trackHeader
 
-                    Text(manager.currentLine)
-                        .font(ConceptC.display)
-                        .foregroundStyle(AppColors.textPrimary)
-                        .multilineTextAlignment(.center)
-                        .lineLimit(5)
-                        .minimumScaleFactor(0.7)
-                        .frame(maxWidth: .infinity)
-                        .contentTransition(.opacity)
-                        .animation(.easeInOut(duration: 0.25), value: manager.currentLine)
-
-                    if !manager.nextLine.isEmpty {
-                        Text(manager.nextLine)
-                            .font(ConceptC.displayNext)
-                            .foregroundStyle(AppColors.textSecondary)
+                    // Karaoke block: current line is the hero, next line fades.
+                    VStack(spacing: 16) {
+                        Text(manager.currentLine)
+                            .font(.system(size: 38, weight: .bold, design: .rounded))
+                            .foregroundStyle(AppColors.textPrimary)
                             .multilineTextAlignment(.center)
-                            .lineLimit(2)
-                    }
+                            .lineLimit(5)
+                            .minimumScaleFactor(0.65)
+                            .frame(maxWidth: .infinity)
+                            .contentTransition(.opacity)
+                            .animation(.easeInOut(duration: 0.25), value: manager.currentLine)
+                            .opacity(manager.isPlayingNow || !manager.isSyncing ? 1 : 0.72)
 
-                    if case .error = manager.lyricState {
-                        Button {
-                            haptic()
-                            manager.retryLyrics()
-                        } label: {
-                            Label("Retry", systemImage: "arrow.clockwise")
-                                .font(AppFonts.status.weight(.semibold))
-                                .foregroundStyle(AppColors.accent)
-                                .padding(.horizontal, 16)
-                                .padding(.vertical, 8)
-                                .background(AppColors.accentSoft, in: Capsule())
+                        Capsule()
+                            .fill(AppColors.sunsetGradient)
+                            .frame(width: 44, height: 4)
+
+                        if !manager.nextLine.isEmpty {
+                            Text(manager.nextLine)
+                                .font(.system(size: 21, weight: .medium, design: .rounded))
+                                .foregroundStyle(AppColors.textSecondary)
+                                .multilineTextAlignment(.center)
+                                .lineLimit(3)
+                                .contentTransition(.opacity)
+                                .animation(.easeInOut(duration: 0.25), value: manager.nextLine)
                         }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
-            }
 
-            manualCard
+                        if case .loading = manager.lyricState {
+                            HStack(spacing: 8) {
+                                ProgressView().tint(AppColors.accent).scaleEffect(0.85)
+                                Text("Fetching synced lyrics…")
+                                    .font(.subheadline)
+                                    .foregroundStyle(AppColors.textMuted)
+                            }
+                        }
+
+                        if case .error = manager.lyricState {
+                            Button {
+                                haptic()
+                                manager.retryLyrics()
+                            } label: {
+                                Label("Retry", systemImage: "arrow.clockwise")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(AppColors.accent)
+                                    .padding(.horizontal, 18)
+                                    .padding(.vertical, 9)
+                                    .background(AppColors.accentSoft, in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .frame(minHeight: 300)
+                    .padding(.vertical, 12)
+
+                    HStack {
+                        Spacer()
+                        Label(manager.isSyncing ? "Lyrics · Synced" : "Lyrics · Not syncing",
+                              systemImage: "mic.fill")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(AppColors.textSecondary)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 7)
+                            .background(Color.black.opacity(0.32), in: Capsule())
+                            .overlay(Capsule().strokeBorder(AppColors.surfaceBorder, lineWidth: AppMetrics.hairline))
+                        Spacer()
+                    }
+
+                    manualCard
+                }
+                .padding(.horizontal, AppMetrics.screenPadding)
+                .padding(.vertical, 14)
+                .padding(.bottom, 24)
+            }
+            .scrollIndicators(.hidden)
         }
     }
 
-    // MARK: Collapsible manual track lookup
+    private var trackHeader: some View {
+        HStack(spacing: 12) {
+            if let data = manager.artworkData, let img = UIImage(data: data) {
+                Image(uiImage: img)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 52, height: 52)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            } else {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(AppColors.ambientGradient)
+                    .frame(width: 52, height: 52)
+                    .overlay {
+                        Image(systemName: "music.note")
+                            .foregroundStyle(AppColors.accent)
+                    }
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(manager.currentTrack)
+                    .font(.headline)
+                    .foregroundStyle(AppColors.textPrimary)
+                    .lineLimit(1)
+                if !manager.currentArtist.isEmpty {
+                    Text(manager.currentArtist)
+                        .font(.subheadline)
+                        .foregroundStyle(AppColors.textSecondary)
+                        .lineLimit(1)
+                }
+            }
+            Spacer()
+            StatusDot(manager: manager)
+        }
+    }
 
     private var manualCard: some View {
         GlassCard {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 14) {
                 Button {
-                    withAnimation(.easeInOut(duration: 0.2)) { manualExpanded.toggle() }
+                    withAnimation(.easeInOut(duration: 0.22)) { manualExpanded.toggle() }
                 } label: {
-                    HStack {
-                        Text("Manual Track Lookup")
-                            .font(AppFonts.status.weight(.semibold))
-                            .foregroundStyle(AppColors.textPrimary)
+                    HStack(spacing: 12) {
+                        CardIcon(systemName: "magnifyingglass")
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("Manual Track Lookup")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(AppColors.textPrimary)
+                            Text("Fetch lyrics for any song")
+                                .font(.caption)
+                                .foregroundStyle(AppColors.textMuted)
+                        }
                         Spacer()
                         Image(systemName: "chevron.down")
-                            .font(.caption)
+                            .font(.caption.weight(.semibold))
                             .foregroundStyle(AppColors.textMuted)
                             .rotationEffect(.degrees(manualExpanded ? 180 : 0))
                     }
@@ -475,11 +597,11 @@ struct LyricsTab: View {
 
                 if manualExpanded {
                     TextField("Song Title", text: $manualTitle)
-                        .textFieldStyle(.roundedBorder)
-                        .foregroundStyle(AppColors.textPrimary)
+                        .glassField()
+                        .autocorrectionDisabled()
                     TextField("Artist Name", text: $manualArtist)
-                        .textFieldStyle(.roundedBorder)
-                        .foregroundStyle(AppColors.textPrimary)
+                        .glassField()
+                        .autocorrectionDisabled()
                     Button {
                         haptic()
                         Task {
@@ -487,21 +609,43 @@ struct LyricsTab: View {
                         }
                     } label: {
                         Text("Fetch Lyrics")
-                            .font(AppFonts.status.weight(.semibold))
-                            .foregroundStyle(AppColors.accent)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Color.black)
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 10)
-                            .background(AppColors.accentSoft, in: Capsule())
+                            .padding(.vertical, 12)
+                            .background(Color.white, in: Capsule())
                     }
                     .buttonStyle(.plain)
-                    .disabled(manualTitle.isEmpty)
+                    .disabled(manualTitle.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .opacity(manualTitle.trimmingCharacters(in: .whitespaces).isEmpty ? 0.45 : 1)
                 }
             }
         }
     }
 }
 
-// MARK: - Tab 3: Library (authorized media list, zero-cost local API)
+/// Small live/paused dot reused in headers.
+struct StatusDot: View {
+    @ObservedObject var manager: NowPlayingManager
+    var body: some View {
+        HStack(spacing: 6) {
+            Circle()
+                .fill(manager.isSyncing
+                      ? (manager.isPlayingNow ? AppColors.live : AppColors.statusPaused)
+                      : AppColors.textMuted)
+                .frame(width: 7, height: 7)
+            Text(manager.isSyncing ? (manager.isPlayingNow ? "Live" : "Paused") : "Ready")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(AppColors.textSecondary)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(Color.black.opacity(0.32), in: Capsule())
+        .overlay(Capsule().strokeBorder(AppColors.surfaceBorder, lineWidth: AppMetrics.hairline))
+    }
+}
+
+// MARK: - Tab 3: Library
 
 struct LibraryTab: View {
     @ObservedObject var manager: NowPlayingManager
@@ -532,7 +676,7 @@ struct LibraryTab: View {
                     body: "Allow media access in Settings → Privacy & Security → Media & Apple Music."
                 )
             case .notDetermined:
-                VStack(spacing: 14) {
+                VStack(spacing: 16) {
                     guidance(
                         icon: "music.note",
                         title: "Your songs, one tap away",
@@ -548,11 +692,11 @@ struct LibraryTab: View {
                         }
                     } label: {
                         Text("Allow Media Access")
-                            .font(AppFonts.status.weight(.semibold))
+                            .font(.subheadline.weight(.semibold))
                             .foregroundStyle(Color.black)
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 13)
-                            .background(AppColors.accent, in: Capsule())
+                            .padding(.vertical, 14)
+                            .background(Color.white, in: Capsule())
                     }
                     .buttonStyle(.plain)
                 }
@@ -566,26 +710,56 @@ struct LibraryTab: View {
     }
 
     private var content: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            TextField("Search songs or artists", text: $search)
-                .textFieldStyle(.roundedBorder)
-                .foregroundStyle(AppColors.textPrimary)
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 9) {
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(AppColors.textMuted)
+                TextField("Search songs, artists", text: $search)
+                    .font(.body)
+                    .foregroundStyle(AppColors.textPrimary)
+                    .tint(AppColors.accent)
+                    .autocorrectionDisabled()
+                if !search.isEmpty {
+                    Button {
+                        search = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(AppColors.textMuted)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .background(AppColors.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(AppColors.surfaceBorder, lineWidth: AppMetrics.hairline)
+            )
 
             if songs.isEmpty {
                 Text("No songs found in your library.")
                     .font(AppFonts.companionNext)
                     .foregroundStyle(AppColors.textMuted)
                     .frame(maxWidth: .infinity, alignment: .center)
-                    .padding(.vertical, 30)
+                    .padding(.vertical, 36)
+            } else if filtered.isEmpty {
+                Text("No matches for “\(search)”.")
+                    .font(.subheadline)
+                    .foregroundStyle(AppColors.textMuted)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.vertical, 36)
             } else {
-                LazyVStack(spacing: 6) {
+                SectionLabel(text: search.isEmpty ? "Your Music" : "Results")
+
+                LazyVStack(spacing: 4) {
                     ForEach(Array(filtered.prefix(200).enumerated()), id: \.offset) { _, item in
                         Button {
                             haptic()
                             manager.playLibraryItem(item)
                             onPlayed()
                         } label: {
-                            HStack(spacing: 12) {
+                            HStack(spacing: 13) {
                                 libraryArt(item)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(item.title ?? "Unknown")
@@ -593,22 +767,24 @@ struct LibraryTab: View {
                                         .foregroundStyle(AppColors.textPrimary)
                                         .lineLimit(1)
                                     Text(item.artist ?? "")
-                                        .font(AppFonts.timestamp)
+                                        .font(.caption)
                                         .foregroundStyle(AppColors.textSecondary)
                                         .lineLimit(1)
                                 }
                                 Spacer()
-                                Image(systemName: "play.circle")
+                                Image(systemName: "play.circle.fill")
+                                    .font(.title3)
                                     .foregroundStyle(AppColors.accent)
                             }
-                            .padding(10)
-                            .background(AppColors.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                    .strokeBorder(AppColors.surfaceBorder, lineWidth: AppMetrics.hairline)
-                            )
+                            .padding(.vertical, 7)
+                            .padding(.horizontal, 8)
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+
+                        Divider()
+                            .overlay(Color.white.opacity(0.07))
+                            .padding(.leading, 73)
                     }
                 }
             }
@@ -617,16 +793,16 @@ struct LibraryTab: View {
 
     @ViewBuilder
     private func libraryArt(_ item: MPMediaItem) -> some View {
-        if let img = item.artwork?.image(at: CGSize(width: 60, height: 60)) {
+        if let img = item.artwork?.image(at: CGSize(width: 104, height: 104)) {
             Image(uiImage: img)
                 .resizable()
                 .scaledToFill()
-                .frame(width: 44, height: 44)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .frame(width: 52, height: 52)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         } else {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(AppColors.accentSoft)
-                .frame(width: 44, height: 44)
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(AppColors.ambientGradient)
+                .frame(width: 52, height: 52)
                 .overlay {
                     Image(systemName: "music.note")
                         .foregroundStyle(AppColors.accent)
@@ -635,21 +811,23 @@ struct LibraryTab: View {
     }
 
     private func guidance(icon: String, title: String, body: String) -> some View {
-        VStack(spacing: 10) {
-            Image(systemName: icon)
-                .font(.title2)
-                .foregroundStyle(AppColors.accent)
-            Text(title)
-                .font(ConceptC.rowTitle)
-                .foregroundStyle(AppColors.textPrimary)
-            Text(body)
-                .font(AppFonts.timestamp)
-                .foregroundStyle(AppColors.textMuted)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
+        GlassCard {
+            VStack(spacing: 12) {
+                Image(systemName: icon)
+                    .font(.title2)
+                    .foregroundStyle(AppColors.accent)
+                Text(title)
+                    .font(ConceptC.rowTitle)
+                    .foregroundStyle(AppColors.textPrimary)
+                Text(body)
+                    .font(.caption)
+                    .foregroundStyle(AppColors.textMuted)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 14)
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 26)
     }
 
     private func loadSongs() {
@@ -669,43 +847,64 @@ struct SettingsTab: View {
 
     var body: some View {
         AfterglowScreen(manager: manager, title: "Settings") {
-            spotifyCard
-            widgetCard
-            importCard
-            cacheCard
+            VStack(alignment: .leading, spacing: 12) {
+                SectionLabel(text: "Playback")
+                spotifyCard
+            }
+            VStack(alignment: .leading, spacing: 12) {
+                SectionLabel(text: "Display")
+                widgetCard
+            }
+            VStack(alignment: .leading, spacing: 12) {
+                SectionLabel(text: "Lyrics")
+                importCard
+                cacheCard
+            }
             aboutCard
         }
+    }
+
+    private func cardHeader(icon: String, title: String, trailing: String? = nil,
+                            trailingColor: Color = AppColors.textMuted) -> some View {
+        HStack(spacing: 12) {
+            CardIcon(systemName: icon)
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(AppColors.textPrimary)
+            Spacer()
+            if let trailing {
+                Text(trailing)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(trailingColor)
+            }
+        }
+    }
+
+    private func cardBody(_ text: String) -> some View {
+        Text(text)
+            .font(.caption)
+            .foregroundStyle(AppColors.textMuted)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     // MARK: Spotify
 
     private var spotifyCard: some View {
         GlassCard {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Image(systemName: "music.note.list")
-                        .foregroundStyle(AppColors.accent)
-                    Text("Spotify Playback")
-                        .font(AppFonts.status.weight(.semibold))
-                        .foregroundStyle(AppColors.textPrimary)
-                    Spacer()
-                    Text(manager.spotifyConnected ? "Connected" : "Off")
-                        .font(AppFonts.timestamp)
-                        .foregroundStyle(manager.spotifyConnected ? AppColors.accent : AppColors.textMuted)
-                }
+            VStack(alignment: .leading, spacing: 12) {
+                cardHeader(
+                    icon: "music.note.list",
+                    title: "Spotify Playback",
+                    trailing: manager.spotifyConnected ? "Connected" : "Off",
+                    trailingColor: manager.spotifyConnected ? AppColors.live : AppColors.textMuted
+                )
 
                 if !SpotifyService.shared.hasClientID {
-                    Text("Paste your Spotify Client ID into SpotifyConfig (SpotifyService.swift) to enable automatic playback detection. Redirect URI: carplaylyrics://callback")
-                        .font(AppFonts.timestamp)
-                        .foregroundStyle(AppColors.textMuted)
-                        .fixedSize(horizontal: false, vertical: true)
+                    cardBody("Paste your Spotify Client ID into SpotifyConfig (SpotifyService.swift) to enable automatic playback detection. Redirect URI: carplaylyrics://callback")
                 } else {
-                    Text(manager.spotifyConnected
-                         ? "Used automatically when Apple Music isn't playing. Sync is best-effort (2 s polls)."
-                         : "PKCE sign-in — no client secret stored on device.")
-                        .font(AppFonts.timestamp)
-                        .foregroundStyle(AppColors.textMuted)
-                        .fixedSize(horizontal: false, vertical: true)
+                    cardBody(manager.spotifyConnected
+                             ? "Used automatically when Apple Music isn't playing. Sync is best-effort (2 s polls)."
+                             : "PKCE sign-in — no client secret stored on device.")
 
                     Button {
                         haptic()
@@ -719,11 +918,11 @@ struct SettingsTab: View {
                             spotifyBusy = false
                         }
                     } label: {
-                        Text(spotifyBusy ? "Working..." : (manager.spotifyConnected ? "Disconnect" : "Connect Spotify"))
-                            .font(AppFonts.status.weight(.semibold))
+                        Text(spotifyBusy ? "Working…" : (manager.spotifyConnected ? "Disconnect" : "Connect Spotify"))
+                            .font(.subheadline.weight(.semibold))
                             .foregroundStyle(AppColors.accent)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 9)
                             .background(AppColors.accentSoft, in: Capsule())
                     }
                     .buttonStyle(.plain)
@@ -737,63 +936,46 @@ struct SettingsTab: View {
 
     private var widgetCard: some View {
         GlassCard {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Image(systemName: "rectangle.3.group")
-                        .foregroundStyle(AppColors.accent)
-                    Text("Dashboard & Home Screen Widget")
-                        .font(AppFonts.status.weight(.semibold))
-                        .foregroundStyle(AppColors.textPrimary)
-                    Spacer()
-                }
+            VStack(alignment: .leading, spacing: 12) {
+                cardHeader(icon: "rectangle.3.group", title: "Dashboard & Home Screen Widget")
+
                 Toggle(isOn: $manager.showUpcomingLine) {
                     Text("Show upcoming line")
-                        .font(AppFonts.timestamp)
+                        .font(.subheadline)
                         .foregroundStyle(AppColors.textSecondary)
                 }
                 .tint(AppColors.accent)
-                Text("The widget always shows the current lyric; this adds the preview line beneath it.")
-                    .font(AppFonts.timestamp)
-                    .foregroundStyle(AppColors.textMuted)
-                    .fixedSize(horizontal: false, vertical: true)
+
+                cardBody("The widget and Live Activity always show the current lyric; this adds the preview line beneath it.")
             }
         }
     }
 
-    // MARK: Local .lrc import (spec lyrics fallback #1)
+    // MARK: Local .lrc import
 
     private var importCard: some View {
         GlassCard {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Image(systemName: "doc.badge.plus")
-                        .foregroundStyle(AppColors.accent)
-                    Text("Import Lyrics (.lrc)")
-                        .font(AppFonts.status.weight(.semibold))
-                        .foregroundStyle(AppColors.textPrimary)
-                    Spacer()
-                }
-                Text("No network needed: pick a plain-text .lrc file and it's stored on-device for the current song (\(manager.currentTrack)). Works fully offline from then on.")
-                    .font(AppFonts.timestamp)
-                    .foregroundStyle(AppColors.textMuted)
-                    .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 12) {
+                cardHeader(icon: "doc.badge.plus", title: "Import Lyrics (.lrc)")
+
+                cardBody("No network needed: pick a plain-text .lrc file and it's stored on-device for the current song (\(manager.currentTrack)). Works fully offline from then on.")
 
                 Button {
                     haptic()
                     importing = true
                 } label: {
                     Text("Choose .lrc File")
-                        .font(AppFonts.status.weight(.semibold))
+                        .font(.subheadline.weight(.semibold))
                         .foregroundStyle(AppColors.accent)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
+                        .padding(.vertical, 11)
                         .background(AppColors.accentSoft, in: Capsule())
                 }
                 .buttonStyle(.plain)
 
                 if let msg = importMessage {
                     Text(msg)
-                        .font(AppFonts.timestamp)
+                        .font(.caption)
                         .foregroundStyle(AppColors.accent)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -826,19 +1008,16 @@ struct SettingsTab: View {
 
     private var cacheCard: some View {
         GlassCard {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Image(systemName: "trash")
-                        .foregroundStyle(AppColors.statusError)
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 12) {
+                    CardIcon(systemName: "trash", tint: AppColors.statusError)
                     Text("Lyrics Cache")
-                        .font(AppFonts.status.weight(.semibold))
+                        .font(.subheadline.weight(.semibold))
                         .foregroundStyle(AppColors.textPrimary)
                     Spacer()
                 }
-                Text("Removes downloaded and imported lyrics from this device.")
-                    .font(AppFonts.timestamp)
-                    .foregroundStyle(AppColors.textMuted)
-                    .fixedSize(horizontal: false, vertical: true)
+
+                cardBody("Removes downloaded and imported lyrics from this device.")
 
                 if confirmClear {
                     Button {
@@ -847,10 +1026,10 @@ struct SettingsTab: View {
                         confirmClear = false
                     } label: {
                         Text("Tap again to confirm deletion")
-                            .font(AppFonts.status.weight(.semibold))
+                            .font(.subheadline.weight(.semibold))
                             .foregroundStyle(AppColors.statusError)
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 10)
+                            .padding(.vertical, 11)
                             .background(AppColors.statusError.opacity(0.14), in: Capsule())
                     }
                     .buttonStyle(.plain)
@@ -860,10 +1039,10 @@ struct SettingsTab: View {
                         confirmClear = true
                     } label: {
                         Text("Clear Cache")
-                            .font(AppFonts.status.weight(.semibold))
+                            .font(.subheadline.weight(.semibold))
                             .foregroundStyle(AppColors.statusError)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 9)
                             .background(AppColors.statusError.opacity(0.12), in: Capsule())
                     }
                     .buttonStyle(.plain)
@@ -876,14 +1055,13 @@ struct SettingsTab: View {
 
     private var aboutCard: some View {
         GlassCard {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("AFTERGLOW")
-                    .font(ConceptC.rowTitle)
-                    .foregroundStyle(AppColors.textPrimary)
-                Text("Zero-cost build: no paid APIs, accounts or hosting. Lyrics from LRCLIB or your own .lrc files. Sync is sampled from the system player every 0.75 s.")
-                    .font(AppFonts.timestamp)
-                    .foregroundStyle(AppColors.textMuted)
-                    .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 8) {
+                Text("A F T E R G L O W")
+                    .font(AppFonts.eyebrow)
+                    .tracking(2.4)
+                    .foregroundStyle(AppColors.accent)
+                cardBody("Zero-cost build: no paid APIs, accounts or hosting. Lyrics from LRCLIB or your own .lrc files. Sync is sampled from the system player every 0.75 s.")
+                cardBody("CarPlay note: this free build shows lyrics through the Live Activity / dashboard widget. A full-screen custom CarPlay app needs Apple's paid developer program and a CarPlay entitlement, and even then Apple only allows its own templates.")
             }
         }
     }

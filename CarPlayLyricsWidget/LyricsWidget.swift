@@ -8,6 +8,8 @@ struct LyricsWidgetEntry: TimelineEntry {
     let snapshot: LyricsWidgetSnapshot?
     let currentLine: String
     let nextLine: String
+    /// Line above the current one (Spotify-style dim/bold/dim stack).
+    let prevLine: String
     let artwork: Data?
 
     static var preview: LyricsWidgetEntry {
@@ -16,6 +18,7 @@ struct LyricsWidgetEntry: TimelineEntry {
             artistName: "M83",
             currentLine: "Waiting on the city lights",
             nextLine: "to show me where the night ends",
+            prevLine: "",
             isPlaying: true,
             playheadAtWrite: 6.0,
             writtenAt: .now,
@@ -30,6 +33,7 @@ struct LyricsWidgetEntry: TimelineEntry {
             snapshot: snap,
             currentLine: snap.currentLine,
             nextLine: snap.nextLine,
+            prevLine: "",
             artwork: nil
         )
     }
@@ -85,13 +89,14 @@ struct LyricsWidgetProvider: TimelineProvider {
     private static func entry(at date: Date, snapshot: LyricsWidgetSnapshot? = nil) -> LyricsWidgetEntry {
         let s = snapshot ?? loadSnapshot()
         guard let s else {
-            return LyricsWidgetEntry(date: date, snapshot: nil, currentLine: "", nextLine: "", artwork: nil)
+            return LyricsWidgetEntry(date: date, snapshot: nil, currentLine: "", nextLine: "", prevLine: "", artwork: nil)
         }
         // States without timed lines (instrumental, error, idle): render as-is.
         guard !s.lines.isEmpty else {
             return LyricsWidgetEntry(
                 date: date, snapshot: s,
                 currentLine: s.currentLine, nextLine: s.nextLine,
+                prevLine: s.prevLine,
                 artwork: loadArtwork()
             )
         }
@@ -105,14 +110,15 @@ struct LyricsWidgetProvider: TimelineProvider {
         } else {
             next = (s.lines.count > 1) ? s.lines[1].s : ""
         }
-        return LyricsWidgetEntry(date: date, snapshot: s, currentLine: current, nextLine: next, artwork: loadArtwork())
+        let prev = (idx > 0) ? s.lines[idx - 1].s : ""
+        return LyricsWidgetEntry(date: date, snapshot: s, currentLine: current, nextLine: next, prevLine: prev, artwork: loadArtwork())
     }
 
     private static func timeline(now: Date) -> Timeline<LyricsWidgetEntry> {
         guard let s = loadSnapshot() else {
             // No data yet: static placeholder, re-check in 10 minutes.
             return Timeline(
-                entries: [LyricsWidgetEntry(date: now, snapshot: nil, currentLine: "", nextLine: "", artwork: nil)],
+                entries: [LyricsWidgetEntry(date: now, snapshot: nil, currentLine: "", nextLine: "", prevLine: "", artwork: nil)],
                 policy: .after(now + 600)
             )
         }
@@ -149,6 +155,16 @@ struct LyricsWidgetView: View {
         VStack(alignment: .leading, spacing: isMedium ? 8 : 6) {
             if let s = entry.snapshot {
                 header(for: s)
+
+                // Spotify-style stack: dim previous → bold current → faded next
+                if !entry.prevLine.isEmpty {
+                    Text(entry.prevLine)
+                        .font(AppFonts.carplayNext)
+                        .foregroundStyle(AppColors.textMuted)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
 
                 Text(entry.currentLine.isEmpty ? "—" : entry.currentLine)
                     .font(isMedium

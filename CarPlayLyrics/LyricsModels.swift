@@ -33,6 +33,8 @@ struct LyricsWidgetSnapshot: Codable {
     var artistName: String
     var currentLine: String     // used when there are no timed lines
     var nextLine: String
+    /// Line before the current one (Spotify-style 3-line stack).
+    var prevLine: String
     var isPlaying: Bool
     /// Effective playhead (elapsed + offset) at the instant `writtenAt`.
     var playheadAtWrite: Double

@@ -2,24 +2,33 @@ import ActivityKit
 import WidgetKit
 import SwiftUI
 
+// AFTERGLOW Live Activity — realistic free CarPlay presentation.
+// This is a compact lyric card (lock screen / CarPlay dashboard /
+// Dynamic Island), not a full-screen custom CarPlay app. Apple does not
+// allow that without a paid developer account + CarPlay entitlement,
+// and even then only with Apple's templates.
+// API preserved: LyricsActivityAttributes with trackTitle/artistName and
+// state currentLine/nextLine/isPlaying.
+
 struct LyricsLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: LyricsActivityAttributes.self) { context in
-            // MARK: CarPlay / lock-screen presentation
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(context.state.isPlaying ? AppColors.accent : AppColors.statusPaused)
-                        .frame(width: 6, height: 6)
-                    Text(context.attributes.trackTitle)
+            // MARK: Lock screen / CarPlay dashboard card
+            VStack(alignment: .leading, spacing: 7) {
+                HStack(spacing: 7) {
+                    Image(systemName: "music.note")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(AppColors.accent)
+                    Text("Lyrics")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(AppColors.textPrimary)
+                    Text("· \(context.attributes.trackTitle)")
                         .font(AppFonts.carplayNext)
                         .foregroundStyle(AppColors.textSecondary)
                         .lineLimit(1)
                         .truncationMode(.tail)
                     Spacer(minLength: 8)
-                    Image(systemName: context.state.isPlaying ? "music.note" : "pause.fill")
-                        .font(.caption)
-                        .foregroundStyle(context.state.isPlaying ? AppColors.accent : AppColors.statusPaused)
+                    Self.livePill(isPlaying: context.state.isPlaying)
                 }
 
                 Text(context.state.currentLine)
@@ -43,34 +52,41 @@ struct LyricsLiveActivity: Widget {
                         .animation(.easeInOut(duration: 0.25), value: context.state.nextLine)
                 }
             }
-            .padding(14)
+            .padding(15)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(AppColors.container)
+            .background(
+                LinearGradient(
+                    colors: [
+                        Color(hex: 0x0C222B),
+                        AppColors.container,
+                        Color(hex: 0x2A1608)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            )
             .overlay(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.08), lineWidth: AppMetrics.hairline)
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.10), lineWidth: AppMetrics.hairline)
             )
             .activityBackgroundTint(.clear)
             .activitySystemActionForegroundColor(AppColors.accent)
 
         } dynamicIsland: { context in
             DynamicIsland {
-                // Expanded: track header + hero line + muted next line
                 DynamicIslandExpandedRegion(.center) {
                     VStack(alignment: .leading, spacing: 5) {
                         HStack(spacing: 6) {
-                            Circle()
-                                .fill(context.state.isPlaying ? AppColors.accent : AppColors.statusPaused)
-                                .frame(width: 5, height: 5)
+                            Image(systemName: "music.note")
+                                .font(.caption2.weight(.bold))
+                                .foregroundStyle(AppColors.accent)
                             Text("\(context.attributes.trackTitle) · \(context.attributes.artistName)")
                                 .font(AppFonts.carplayNext)
-                                .foregroundStyle(AppColors.textMuted)
+                                .foregroundStyle(AppColors.textSecondary)
                                 .lineLimit(1)
                                 .truncationMode(.tail)
                             Spacer(minLength: 4)
-                            Image(systemName: context.state.isPlaying ? "music.note" : "pause.fill")
-                                .font(.caption2)
-                                .foregroundStyle(context.state.isPlaying ? AppColors.accent : AppColors.statusPaused)
+                            Self.livePill(isPlaying: context.state.isPlaying)
                         }
                         Text(context.state.currentLine)
                             .font(AppFonts.carplayActive)
@@ -105,7 +121,24 @@ struct LyricsLiveActivity: Widget {
                     .foregroundStyle(AppColors.accent)
             }
         }
-        // Spec §9.1: opt into the CarPlay/small presentation family
         .supplementalActivityFamilies([.small])
+    }
+
+    private static func livePill(isPlaying: Bool) -> some View {
+        HStack(spacing: 4) {
+            Circle()
+                .fill(isPlaying ? AppColors.live : AppColors.statusPaused)
+                .frame(width: 6, height: 6)
+            Text(isPlaying ? "LIVE" : "PAUSED")
+                .font(.system(size: 9, weight: .bold, design: .rounded))
+                .tracking(0.8)
+                .foregroundStyle(isPlaying ? AppColors.live : AppColors.statusPaused)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(
+            (isPlaying ? AppColors.live : AppColors.statusPaused).opacity(0.14),
+            in: Capsule()
+        )
     }
 }

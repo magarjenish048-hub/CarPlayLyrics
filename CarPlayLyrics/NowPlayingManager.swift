@@ -56,6 +56,9 @@ final class NowPlayingManager: ObservableObject {
     /// Guards against a stale fetch overwriting a newer track's lyrics (audit S5).
     private var lyricRequestID = 0
 
+    /// Previous lyric line for the widget's 3-line stack (managed in applyLines).
+    private var prevLineText: String = ""
+
     // MARK: - Widget options (Settings)
     @Published var showUpcomingLine = true {
         didSet {
@@ -325,11 +328,18 @@ final class NowPlayingManager: ObservableObject {
             lines = snap.lines
             currentLine = snap.currentText
             nextLine = snap.nextText
+            // Spotify-style 3-line stack: the line before the active one.
+            if let idx = snap.currentIndex, idx > 0 {
+                prevLineText = snap.lines[idx - 1].text
+            } else {
+                prevLineText = ""
+            }
         } else if case .error = lyricState {
             // Keep the error message + Retry affordance visible
         } else {
             currentLine = "♪ Instrumental / No synced lyrics"
             nextLine = ""
+            prevLineText = ""
         }
 
         updateOrStartLiveActivity(isPlaying: isPlaying)
@@ -459,6 +469,7 @@ final class NowPlayingManager: ObservableObject {
             artistName: currentArtist,
             currentLine: currentLine,
             nextLine: nextLine,
+            prevLine: prevLineText,
             isPlaying: isPlayingNow,
             playheadAtWrite: playhead,
             writtenAt: Date(),

@@ -109,6 +109,21 @@ jobs:
             miss "entitlements (CODE_SIGN_ENTITLEMENTS / App Group)"
           fi
 
+          # 6. Version: the IPA plist must match the single source in
+          #    project.yml (README + release notes state the same numbers).
+          VER=$(grep -m1 'MARKETING_VERSION' project.yml | sed 's/.*: *"\([^"]*\)".*/\1/')
+          BUILD=$(grep -m1 'CURRENT_PROJECT_VERSION' project.yml | sed 's/.*: *"\([^"]*\)".*/\1/')
+          mkdir -p verify-ver && cd verify-ver
+          unzip -o -q ../CarPlayLyrics.ipa 'Payload/*.app/Info.plist'
+          PLIST_VER=$(plutil -extract CFBundleShortVersionString raw Payload/*.app/Info.plist)
+          PLIST_BUILD=$(plutil -extract CFBundleVersion raw Payload/*.app/Info.plist)
+          cd ..
+          if [ "$PLIST_VER" = "$VER" ] && [ "$PLIST_BUILD" = "$BUILD" ]; then
+            ok "version $PLIST_VER (build $PLIST_BUILD) matches project.yml"
+          else
+            miss "version mismatch: plist=$PLIST_VER($PLIST_BUILD) project.yml=$VER($BUILD)"
+          fi
+
           if [ "$fail" -ne 0 ]; then
             echo "== IPA VERIFICATION FAILED =="
             exit 1

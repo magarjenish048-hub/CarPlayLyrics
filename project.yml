@@ -25,6 +25,11 @@ targets:
     info:
       path: CarPlayLyrics/Info.plist
       properties:
+        # Explicit version keys: XcodeGen's generated plist otherwise ships
+        # its own literal defaults (1.0/1) and the build settings never
+        # reach Info.plist. Values still flow from the single source above.
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         CFBundleDisplayName: Verse
         CFBundleIcons:
           CFBundlePrimaryIcon:
@@ -67,6 +72,8 @@ targets:
     info:
       path: CarPlayLyricsWidget/Info.plist
       properties:
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:

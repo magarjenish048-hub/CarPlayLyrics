@@ -118,6 +118,31 @@ final class LayoutTests: XCTestCase {
         }
     }
 
+    /// Phase 3 gate: large Dynamic Type must never push content sideways.
+    /// SwiftUI-size-scaled text (`.body`) at accessibility sizes inside the
+    /// shared constrained column still wraps within the column.
+    func testDynamicTypeScaledTextFitsColumnAtAccessibilitySizes() {
+        let longLine = "Now playing a very long line with an unbreakable "
+            + "supercalifragilisticexpialidocious word in it"
+        for width in widths {
+            let column = AppMetrics.contentWidth(for: width)
+            for dt in [DynamicTypeSize.accessibility1,
+                       DynamicTypeSize.accessibility3,
+                       DynamicTypeSize.accessibility5] {
+                let view = Text(longLine)
+                    .font(.body) // scales with Dynamic Type
+                    .environment(\.dynamicTypeSize, dt)
+                    .afterglowWrapped(alignment: .center)
+                let fitted = size(of: view, width: column)
+                XCTAssertLessThanOrEqual(
+                    fitted.width, column + 0.5,
+                    "DynamicType \(dt) overflowed the \(column)pt column at \(width)pt screen"
+                )
+                XCTAssertGreaterThan(fitted.height, 0)
+            }
+        }
+    }
+
     // MARK: - Helper
 
     private func size<V: View>(of view: V, width: CGFloat) -> CGSize {

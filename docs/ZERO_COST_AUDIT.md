@@ -1,4 +1,4 @@
-# AFTERGLOW — Zero-Cost Audit
+# Verse — Zero-Cost Audit
 
 _Ledger of every dependency, service, and account used by this project, per `AFTERGLOW_ZERO_COST_OPENCODE.md` §"ABSOLUTE REQUIREMENT: ZERO COST". Nothing is introduced that costs money or silently becomes paid._
 

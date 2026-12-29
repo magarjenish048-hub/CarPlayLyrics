@@ -433,4 +433,47 @@ final class LyricsSyncTests: XCTestCase {
         }
         wait(for: [exp], timeout: 15)
     }
+
+    // MARK: - Match confidence (Synced / Approx indicator)
+
+    func testResultCarriesApproximateFlagFromCachedRecord() {
+        let approx = LRCLibResponse(
+            syncedLyrics: "[00:01.00]hi", plainLyrics: nil,
+            trackName: "Song", artistName: "Artist",
+            duration: nil, instrumental: false, approximateMatch: true
+        )
+        if case .lines(_, _, let isApproximate) = LyricsService.result(from: approx) {
+            XCTAssertTrue(isApproximate, "search-picked record must surface as Approx")
+        } else {
+            XCTFail("Expected lines result")
+        }
+        let exact = LRCLibResponse(
+            syncedLyrics: "[00:01.00]hi", plainLyrics: nil,
+            trackName: "Song", artistName: "Artist",
+            duration: nil, instrumental: false, approximateMatch: false
+        )
+        if case .lines(_, _, let isApproximate) = LyricsService.result(from: exact) {
+            XCTAssertFalse(isApproximate, "exact lookup must surface as Synced")
+        } else {
+            XCTFail("Expected lines result")
+        }
+    }
+
+    func testLegacyCacheWithoutConfidenceFlagStillDecodes() {
+        // Caches written by v1.x–v3.x have no `approximateMatch` key; they
+        // must keep decoding (install-over data preservation) and count as
+        // exact matches.
+        let legacyJSON = #"{"syncedLyrics":"[00:01.00]hi","plainLyrics":null}"#
+        guard let decoded = try? JSONDecoder().decode(
+            LRCLibResponse.self, from: Data(legacyJSON.utf8)
+        ) else {
+            return XCTFail("Legacy cache entry must still decode")
+        }
+        if case .lines(let lines, _, let isApproximate) = LyricsService.result(from: decoded) {
+            XCTAssertEqual(lines.count, 1)
+            XCTAssertFalse(isApproximate)
+        } else {
+            XCTFail("Expected lines result")
+        }
+    }
 }

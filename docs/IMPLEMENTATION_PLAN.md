@@ -1,4 +1,4 @@
-# AFTERGLOW — Implementation Plan
+# Verse — Implementation Plan
 
 _Mapped to the 8 phases of `AFTERGLOW_ZERO_COST_OPENCODE.md` §"IMPLEMENTATION PROCESS". Status reflects the pass performed on 2026-12-27._
 

@@ -1,4 +1,4 @@
-# AFTERGLOW — Project Audit
+# Verse — Project Audit
 
 _Audit performed on the existing CarPlayLyrics repository per `AFTERGLOW_ZERO_COST_OPENCODE.md` §"FIRST: INSPECT, DO NOT REWRITE". Nothing in this document changes code; it records what exists, what works, and why synchronization is imperfect._
 

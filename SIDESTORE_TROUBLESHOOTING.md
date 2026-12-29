@@ -1,6 +1,6 @@
-# AFTERGLOW — SideStore troubleshooting (free Apple Account only)
+# Verse — SideStore troubleshooting (free Apple Account only)
 
-For installing/refreshing the AFTERGLOW `.ipa` with SideStore on a free
+For installing/refreshing the Verse `.ipa` with SideStore on a free
 Apple Account. No paid Apple Developer Program is assumed anywhere below.
 
 Work top to bottom, in order, and retry **once** after each numbered
@@ -46,7 +46,7 @@ then try **once**.
   SideStore on the phone does not, that split is itself the diagnosis —
   it points at the phone-side SideStore build, not your account.
 - **Practical workaround while SideStore sign-in is broken:** install
-  AFTERGLOW directly from the computer with iloader (**Import IPA**, §3
+  Verse directly from the computer with iloader (**Import IPA**, §3
   note). You lose on-phone refresh until SideStore sign-in works again, so
   plan to re-install/re-sign from the computer before day 7. Same free
   limits apply (§9).
@@ -211,31 +211,31 @@ On the phone:
     counter next to SideStore. If asked to revoke/create a signing
     certificate, tap **Yes / Refresh Now**. Success looks like: phone goes
     to the Home Screen with a notification, SideStore reappears within a
-    few seconds. Do this before installing AFTERGLOW — if SideStore can't
+    few seconds. Do this before installing Verse — if SideStore can't
     refresh itself, nothing else will work either.
 
 > **iloader direct-install note:** iloader can also **Import IPA** and sign
-> AFTERGLOW straight from the computer. That is the fallback while
+> Verse straight from the computer. That is the fallback while
 > phone-side SideStore sign-in is broken, and a good test: if iloader
-> installs AFTERGLOW fine, the IPA and your account are fine and the
+> installs Verse fine, the IPA and your account are fine and the
 > problem is SideStore-on-phone. It still expires in 7 days on a free
 > account.
 
 Support note from the docs: iloader problems go to the idevice Discord;
 the SideStore server does not handle iloader issues.
 
-## 4. Installing AFTERGLOW in SideStore
+## 4. Installing Verse in SideStore
 
-1. Get the AFTERGLOW `.ipa` onto the phone (Files app). Make sure it is
+1. Get the Verse `.ipa` onto the phone (Files app). Make sure it is
    really a `.ipa`, fully downloaded, not a `.zip` renamed or a partial
    download.
 2. Wi-Fi on, loopback VPN connected, other VPN/DNS blockers off.
-3. **Close AFTERGLOW if it's already installed and running** (swipe it away
+3. **Close Verse if it's already installed and running** (swipe it away
    in the app switcher). Running apps get skipped/fail during refresh.
 4. SideStore → **My Apps → +** (top left) → pick the IPA.
 5. Wait for it to finish; don't switch apps, lock the phone, or toggle the
    VPN mid-install. Hangs: see §10.
-6. Launch AFTERGLOW once. “Untrusted Developer” → §3 step 6.
+6. Launch Verse once. “Untrusted Developer” → §3 step 6.
    “Unable to Verify App” / won't open after ~7 days → it expired; refresh
    (§8), don't delete it (deleting loses its data).
 
@@ -322,7 +322,7 @@ https://github.com/sidestore/sidestore-docs/blob/HEAD/docs/troubleshooting/error
 | **1011** | Denied permission to launch | Trust developer profile (§3 step 6); don't tap Cancel on “SideStore wants to open…”. |
 | **1412** | Can't connect to V3 anisette server | Retry once, or switch anisette server (top box sequence). Check Wi-Fi/blockers (§5). |
 | **1414** | No Wi-Fi / loopback VPN | Connect Wi-Fi + LocalDevVPN, or WireGuard tunnel + EMProxy enabled. Still failing → replace pairing file (§6). |
-| **AFC 4** (`minimuxer 4`) | AFC can't manage files — docs: JIT on unsupported iOS | SideStore JIT is only supported on iOS 17.4–18.6 per docs. AFTERGLOW doesn't need JIT; don't enable it. If you see AFC 4 outside JIT, treat as AFC 27 below and note the exact context when reporting. |
+| **AFC 4** (`minimuxer 4`) | AFC can't manage files — docs: JIT on unsupported iOS | SideStore JIT is only supported on iOS 17.4–18.6 per docs. Verse doesn't need JIT; don't enable it. If you see AFC 4 outside JIT, treat as AFC 27 below and note the exact context when reporting. |
 | **AFC 27** (`minimuxer 27`) | AFC can't manage files | Wi-Fi + loopback VPN connected, DNS blockers off, restart SideStore + VPN, then replace pairing file (§6). Docs: on iOS 26.4+, update to SideStore nightly for this error. |
 | **3002 / -20101** | Incorrect Apple ID or password | Check email exactness, caps, date/time automatic. But if credentials work on Apple's sites and it started ~25 Dec 2026, see -20970 in the top box before assuming a typo. Docs also suggest a fresh dedicated Apple Account as a last resort. |
 | **3003** | App-specific password required | Only then create one at appleid.apple.com and use it. Otherwise use the regular password + 2FA. |
@@ -331,16 +331,16 @@ https://github.com/sidestore/sidestore-docs/blob/HEAD/docs/troubleshooting/error
 | **503 / -22441 / -45063** | Login/anisette breakage | Top box anisette sequence; update SideStore (0.6.4 and earlier are broken); `Mac OS X;` community workaround if applicable. |
 | **-20970** | “Account information entered incorrectly” | Top box. Since 25 Dec 2026 this can mean the app didn't declare its identity and Apple rejected it before checking the password. Update iloader (2.4.8+); SideStore fix was pending in SideSign PRs at last check. Stop retrying. |
 
-## 8. Refreshing — the weekly routine that keeps AFTERGLOW alive
+## 8. Refreshing — the weekly routine that keeps Verse alive
 
 1. Refresh **before** expiry, ideally with >1 day left. If SideStore itself
    expires, on-phone refresh is impossible and you're back to the computer
    (§3/§11).
-2. **Close the apps you're refreshing** (AFTERGLOW included) in the app
+2. **Close the apps you're refreshing** (Verse included) in the app
    switcher — running apps can be skipped.
 3. Wi-Fi on, loopback VPN connected, other VPN/DNS blockers off.
 4. SideStore → My Apps → refresh **SideStore itself first** (tap its day
-   counter), let it finish and reopen, then refresh AFTERGLOW / Refresh All.
+   counter), let it finish and reopen, then refresh Verse / Refresh All.
 5. Certificate revoke/create prompt → **Yes / Refresh Now**. Note: revoking
    a certificate can stop other apps signed with it until they're refreshed
    too — refresh everything right after.
@@ -356,7 +356,7 @@ Sideloadly all live under them; switching tools does not reset them.
   signing/refresh. Expired apps stay installed with data intact but won't
   open until refreshed/re-signed. Don't delete an expired app to “fix” it.
 - **3 active sideloaded apps per device** — and **SideStore counts as one**,
-  leaving 2 slots (e.g. AFTERGLOW + one more). A 4th app means deactivating/
+  leaving 2 slots (e.g. Verse + one more). A 4th app means deactivating/
   removing one first.
 - **10 App IDs per 7 days** (errors 1009/3013). App extensions (widgets,
   share extensions, etc.) can each consume an App ID, so one app can use
@@ -365,7 +365,7 @@ Sideloadly all live under them; switching tools does not reset them.
   Repeated install/delete cycles while troubleshooting burn App IDs — one
   more reason to retry once per change.
 - Capabilities tied to paid membership (e.g. some push/iCloud entitlements)
-  may simply not work in a free-signed build. That's an AFTERGLOW build/
+  may simply not work in a free-signed build. That's an Verse build/
   entitlement question, not a SideStore fault.
 
 Sideloadly's FAQ states the same free limits (7 days, 3 apps):
@@ -399,9 +399,9 @@ Source.
 
 ## 11. Clean reinstall (last resort, in this order)
 
-Only after §§5–6 and §10. Back up anything in AFTERGLOW you care about
+Only after §§5–6 and §10. Back up anything in Verse you care about
 first if the app offers export — a clean reinstall of SideStore shouldn't
-delete AFTERGLOW, but the docs' nuclear option below does delete
+delete Verse, but the docs' nuclear option below does delete
 SideStore-installed apps.
 
 1. Update iloader (2.4.8+). USB-connect, Trust, sign in.
@@ -409,7 +409,7 @@ SideStore-installed apps.
    profile / re-check Developer Mode if prompted (§3 steps 6–7).
 3. Replace the pairing file (§6a: Delete Stored Pairing → re-pair → Place).
 4. Wi-Fi + loopback VPN on → open SideStore → sign in once → refresh
-   SideStore itself first (§8) → then refresh/reinstall AFTERGLOW over the
+   SideStore itself first (§8) → then refresh/reinstall Verse over the
    existing app (keeps data).
 
 If SideStore won't launch at all, official docs' clean-refresh path:
@@ -423,20 +423,20 @@ https://github.com/sidestore/sidestore-docs/blob/HEAD/docs/troubleshooting/commo
 4. Download `SideStore.ipa` to the phone and import it into SideStore like
    any other IPA (**My Apps → +**) to force a clean refresh of SideStore
    itself.
-5. Then install AFTERGLOW fresh.
+5. Then install Verse fresh.
 
 ## 12. Free fallbacks if SideStore stays broken
 
 Same free limits (§9) — these change *where* signing happens, not Apple's
 rules. Use the same Apple Account and, where possible, install over the
-existing AFTERGLOW (same bundle ID) to keep its data.
+existing Verse (same bundle ID) to keep its data.
 
 - **iloader Import IPA (computer):** simplest fallback, and currently the
-  one with the -20970 sign-in fix (2.4.8+). Sign + install AFTERGLOW over
+  one with the -20970 sign-in fix (2.4.8+). Sign + install Verse over
   USB; repeat before day 7. No on-phone refresh.
 - **AltStore Classic + AltServer (computer):** install AltStore via
   AltServer on Mac/Windows, trust profile + Developer Mode (§3 steps 6–7),
-  then My Apps → **+** → AFTERGLOW IPA. Refresh needs AltServer reachable
+  then My Apps → **+** → Verse IPA. Refresh needs AltServer reachable
   (same Wi-Fi or USB) unless your version/setup offers a remote option.
   AltStore counts toward the 3-app limit; deactivating an app frees a slot
   while keeping its data backed up. Official AltStore FAQ repo:
@@ -459,7 +459,7 @@ Send/report exactly this, with credentials and codes left out:
 - Exact error **code and full message text** (screenshot is fine only if it
   shows no email/password/code; otherwise type the message)
 - **Step** where it fails (iloader install / SideStore sign-in / refresh
-  SideStore / install AFTERGLOW / launch AFTERGLOW)
+  SideStore / install Verse / launch Verse)
 - **iOS version** (Settings → General → About) and device model
 - **SideStore version** (Settings in SideStore) and stable vs nightly
 - **iloader version** on the computer, and computer OS
@@ -467,7 +467,7 @@ Send/report exactly this, with credentials and codes left out:
   it showed Connected
 - Whether iloader sign-in works while SideStore sign-in fails (or vice versa)
 - Anisette server selected, On-Device Anisette on/off — only if sign-in error
-- AFTERGLOW IPA filename/version and file size — only if install error
+- Verse IPA filename/version and file size — only if install error
 - What you already tried from this guide, by section number
 
 **Never include:** Apple Account password, app-specific password,

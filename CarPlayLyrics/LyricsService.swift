@@ -4,22 +4,28 @@ struct LRCLibResponse: Codable {
     let syncedLyrics: String?
     let plainLyrics: String?
     // Present on /api/search results, absent on /api/get. Optional so both decode.
-    // Present on /api/search results, absent on /api/get. Optional so both decode.
     // `var … = nil` keeps the memberwise init usable with 2 args (tests)
     // and with all 6 args (save()).
     var trackName: String? = nil
     var artistName: String? = nil
     var duration: Double? = nil
     var instrumental: Bool? = nil
+    /// Our own flag (never sent to LRCLIB): true when this record was
+    /// picked by the scored SEARCH fallback rather than an exact lookup.
+    /// Optional so caches written before this field existed still decode.
+    var approximateMatch: Bool? = nil
 
     enum CodingKeys: String, CodingKey {
-        case syncedLyrics, plainLyrics, trackName, artistName, duration, instrumental
+        case syncedLyrics, plainLyrics, trackName, artistName, duration, instrumental, approximateMatch
     }
 }
 
 enum LyricsFetchResult {
     /// Timed lines. `isPlain` = untimed lyrics at a rough reading pace.
-    case lines([LyricLine], isPlain: Bool)
+    /// `isApproximate` = matched by metadata scoring (search fallback)
+    /// instead of an exact title/artist lookup — shown to the user as
+    /// "Approx" so nobody mistakes a fuzzy match for the real thing.
+    case lines([LyricLine], isPlain: Bool, isApproximate: Bool)
     case notFound
     case failed
 }
@@ -99,7 +105,7 @@ final class LyricsService {
     }
 
     func fetchSyncedLyrics(track: String, artist: String) async -> [LyricLine] {
-        if case .lines(let lines, _) = await fetch(track: track, artist: artist) {
+        if case .lines(let lines, _, _) = await fetch(track: track, artist: artist) {
             return lines
         }
         return []
@@ -145,7 +151,15 @@ final class LyricsService {
             .map { (response: $0, score: Self.score($0, track: track, artist: artist, duration: duration)) }
             .filter { $0.score > 0 }
             .sorted { $0.score > $1.score }
-        guard let best = scored.first else { return .notFound }
+        guard var best = scored.first else { return .notFound }
+        // Confidence: a search pick is "Approx" unless its normalized
+        // title AND artist are exactly what the caller asked for — that
+        // is an exact match reached through the search endpoint.
+        let exactTitle = Self.romanKey(Self.cleanTitle(track))
+            == Self.romanKey(Self.cleanTitle(best.response.trackName ?? ""))
+        let exactArtist = Self.romanKey(Self.primaryArtist(artist))
+            == Self.romanKey(Self.primaryArtist(best.response.artistName ?? ""))
+        best.response.approximateMatch = !(exactTitle && exactArtist)
         return .found(best.response)
     }
 
@@ -181,9 +195,10 @@ final class LyricsService {
 
     static func result(from response: LRCLibResponse) -> LyricsFetchResult {
         if response.instrumental == true { return .notFound }
+        let approximate = response.approximateMatch ?? false
         if let synced = response.syncedLyrics {
             let parsed = parseLRC(synced)
-            if !parsed.isEmpty { return .lines(parsed, isPlain: false) }
+            if !parsed.isEmpty { return .lines(parsed, isPlain: false, isApproximate: approximate) }
         }
         if let plain = response.plainLyrics {
             let lines = plain
@@ -192,13 +207,13 @@ final class LyricsService {
                 .filter { !$0.isEmpty }
                 .enumerated()
                 .map { LyricLine(timestamp: Double($0.offset * 4), text: $0.element, isPlain: true) }
-            if !lines.isEmpty { return .lines(lines, isPlain: true) }
+            if !lines.isEmpty { return .lines(lines, isPlain: true, isApproximate: approximate) }
         }
         return .notFound
     }
 
     static func lines(from response: LRCLibResponse) -> [LyricLine] {
-        if case .lines(let lines, _) = result(from: response) { return lines }
+        if case .lines(let lines, _, _) = result(from: response) { return lines }
         return []
     }
 

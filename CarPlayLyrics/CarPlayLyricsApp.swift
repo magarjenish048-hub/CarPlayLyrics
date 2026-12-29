@@ -74,10 +74,10 @@ private struct AGConstrainedScroll<Content: View>: View {
                 VStack(alignment: alignment, spacing: spacing) {
                     content()
                 }
-                // Column is viewport-40 inside 20pt margins each side:
-                // total width == viewport, margins symmetrical at any
-                // width (320/393/402/430).
-                .frame(width: max(280, geo.size.width - 40),
+                // Column is exactly the shared content width inside 20pt
+                // margins each side: total width == viewport, margins
+                // symmetrical at any width (320/393/430).
+                .frame(width: AppMetrics.contentWidth(for: geo.size.width),
                        alignment: alignment == .center ? .center : .leading)
                 .padding(.horizontal, AppMetrics.screenPadding)
                 .padding(.top, topPadding)
@@ -85,7 +85,7 @@ private struct AGConstrainedScroll<Content: View>: View {
                 // asked for: the floating tab bar overlays scroll content
                 // on iOS 26, so the last row (controls / primary button /
                 // offset) must be scrollable fully above it.
-                .padding(.bottom, max(bottomPadding, AppMetrics.tabBarClearance))
+                .padding(.bottom, AppMetrics.scrollBottomPadding(bottomPadding))
             }
             .frame(width: geo.size.width, height: geo.size.height)
             .scrollIndicators(.hidden)
@@ -394,11 +394,13 @@ struct NowPlayingTab: View {
                 }
                 .afterglowConstrained()
 
-                // Responsive: never wider than the column, capped at
-                // 320, and shrinks on shorter screens so title /
-                // progress / lyric card / controls fit without crowding.
-                artworkHero(size: min(320, geo.size.width - 40,
-                                      max(236, geo.size.height * 0.335)))
+                // Responsive: never wider than the content column (so it
+                // stays dead-centre with equal margins), capped at 320,
+                // and shrinks on shorter screens so title / progress /
+                // lyric card / controls fit without crowding.
+                artworkHero(size: AppMetrics.heroSide(
+                    viewportWidth: geo.size.width, viewportHeight: geo.size.height
+                ))
                     .afterglowCentered()
 
                 VStack(spacing: 4) {
@@ -436,6 +438,11 @@ struct NowPlayingTab: View {
                         .afterglowConstrained()
                 }
                 .afterglowConstrained()
+
+                // Spec 5.x: match confidence + manual sync offset are
+                // visible ON SCREEN (badges), not buried only in Settings.
+                syncStatusRow
+                    .afterglowCentered()
 
                 LyricControlsRow(manager: manager)
                     .afterglowCentered()
@@ -660,6 +667,54 @@ struct NowPlayingTab: View {
                 }
             }
         }
+    }
+
+    // MARK: Sync status badges (confidence + offset, always visible)
+
+    @ViewBuilder
+    private var syncStatusRow: some View {
+        let hasOffset = abs(manager.offset) >= 0.05
+        let showConfidence = manager.lyricState == .ready
+        if hasOffset || showConfidence {
+            HStack(spacing: 8) {
+                if showConfidence {
+                    statusPill(
+                        text: manager.matchIsApproximate ? "Approx match" : "Synced",
+                        icon: manager.matchIsApproximate ? "scope" : "checkmark.circle.fill",
+                        color: manager.matchIsApproximate ? AppColors.statusWarning : theme.color
+                    )
+                }
+                if hasOffset {
+                    statusPill(
+                        text: String(format: "Sync %+.1fs", manager.offset),
+                        icon: "slider.horizontal.3",
+                        color: theme.color
+                    )
+                }
+            }
+            .fixedSize(horizontal: true, vertical: false)
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    private func statusPill(text: String, icon: String, color: Color) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: icon)
+                .font(.caption2.weight(.bold))
+            Text(text)
+                .font(.caption2.weight(.semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .foregroundStyle(color)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(
+            Capsule().fill(color.opacity(0.14))
+        )
+        .overlay(
+            Capsule().strokeBorder(color.opacity(0.35), lineWidth: 0.75)
+        )
     }
 
     private var retryButton: some View {

@@ -34,6 +34,10 @@ final class NowPlayingManager: ObservableObject {
     @Published var previousLine: String = ""
     @Published var isSyncing: Bool = false
     @Published var lyricState: LyricState = .idle
+    /// True when the current lyrics were picked by scored search (metadata
+    /// match) rather than an exact title/artist lookup — the UI shows this
+    /// as "Approx" instead of pretending the match is certain.
+    @Published var matchIsApproximate: Bool = false
     @Published var source: AudioSource = .manual
     @Published var offset: Double = 0.0
     @Published var isPlayingNow: Bool = false
@@ -525,20 +529,23 @@ final class NowPlayingManager: ObservableObject {
         )
         guard requestID == lyricRequestID else { return }
         switch result {
-        case .lines(let fetched, let isPlain):
+        case .lines(let fetched, let isPlain, let isApproximate):
             lines = fetched
             lyricState = isPlain ? .plain : .ready
+            matchIsApproximate = isApproximate
             if fetched.isEmpty {
                 lyricState = .instrumental
                 currentLine = "♪ Instrumental / No synced lyrics"
             }
         case .notFound:
             lines = []
+            matchIsApproximate = false
             lyricState = .instrumental
             currentLine = "♪ Instrumental / No synced lyrics"
             nextLine = ""
         case .failed:
             lines = []
+            matchIsApproximate = false
             lyricState = .error("Couldn't load lyrics. Check your connection.")
             currentLine = "Lyrics unavailable"
             nextLine = ""

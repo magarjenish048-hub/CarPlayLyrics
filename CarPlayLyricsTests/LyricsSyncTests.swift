@@ -200,7 +200,7 @@ final class LyricsSyncTests: XCTestCase {
         let exp = expectation(description: "cache hit")
         Task {
             let result = await service.fetch(track: "UnitTestSong", artist: "UnitTestArtist")
-            if case .lines(let lines, _) = result {
+            if case .lines(let lines, _, _) = result {
                 XCTAssertEqual(lines.count, 1)
                 XCTAssertEqual(lines[0].text, "imported line")
                 XCTAssertEqual(lines[0].timestamp, 3, accuracy: 0.001)

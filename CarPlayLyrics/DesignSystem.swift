@@ -26,6 +26,8 @@ enum AppColors {
 
     static let statusPaused = Color(hex: 0xF59E0B)
     static let statusError = Color(hex: 0xF87171)
+    /// Amber "proceed with care" — used for the "Approx match" badge.
+    static let statusWarning = Color(hex: 0xFBBF24)
     static let container = Color(hex: 0x0B0D10).opacity(0.96)
 
     /// Warm sunset gradient for hero accents and the primary button glow.
@@ -75,6 +77,30 @@ enum AppMetrics {
     /// Clearance below scroll content so the floating tab bar
     /// (height + bottom margin) never covers the last row.
     static let tabBarClearance: CGFloat = 132
+
+    // MARK: - Shared layout logic (views AND unit tests use these)
+
+    /// Content column width inside the 20pt margins (spec 6.1): everything
+    /// wraps inside this and never past the viewport edges. `max(280, …)`
+    /// matches the historical behaviour at the smallest supported width
+    /// (320pt -> 280pt column, exactly viewport - 40).
+    static func contentWidth(for viewport: CGFloat) -> CGFloat {
+        max(280, viewport - 2 * screenPadding)
+    }
+
+    /// Artwork hero side for a viewport (spec 6.2): never wider than the
+    /// content column — so leading/trailing margins stay equal (hero is
+    /// dead-centre) — capped at 320, shrinks on short screens so title,
+    /// progress, lyric card and controls fit without crowding.
+    static func heroSide(viewportWidth: CGFloat, viewportHeight: CGFloat) -> CGFloat {
+        min(320, viewportWidth - 2 * screenPadding, max(236, viewportHeight * 0.335))
+    }
+
+    /// Bottom padding for scroll content (spec 6.3): whatever a caller
+    /// asks for, never below the 132pt tab-bar clearance.
+    static func scrollBottomPadding(_ requested: CGFloat) -> CGFloat {
+        max(requested, tabBarClearance)
+    }
 }
 
 extension Color {

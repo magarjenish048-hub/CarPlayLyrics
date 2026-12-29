@@ -123,6 +123,24 @@ final class NowPlayingManager: ObservableObject {
     }
 
     // MARK: - Sync lifecycle
+    //
+    // PERFORMANCE INVARIANTS (Phase 4 audit — keep these true):
+    //  * Exactly ONE Timer exists in the app: the one-shot `scheduleWake`
+    //    below (`repeats: false`). Nothing repeats on its own; while a
+    //    track is paused `nextWakeInterval` returns nil and the wake is
+    //    cancelled — zero timer activity during pause.
+    //  * Wake cadence: just before the next lyric event (min 0.1s, capped
+    //    at 1.0s mid-line), plus a 2.5s probe only while no track has
+    //    been seen yet (Start Sync waiting state).
+    //  * No per-tick disk writes or network: widget snapshot writes are
+    //    signature-batched, the Live Activity updates only on line change
+    //    / play-pause / toggle, lyrics fetch happens only when the track
+    //    key changes (or a manual retry/import).
+    //  * Spotify's web API is polled at most once per 2s AND only while
+    //    playing; between polls position extrapolates monotonically from
+    //    the anchor. Artwork is downscaled to 256x256 JPEG before storage.
+    //  * Bounded caches: lyrics disk cache capped at 200 entries / 10MB
+    //    (oldest evicted first), negative cache holds only 7-day TTLs.
 
     func startSync() {
         isSyncing = true

@@ -1105,7 +1105,13 @@ struct LyricsTab: View {
         GlassCard {
             VStack(alignment: .leading, spacing: 14) {
                 Button {
-                    withAnimation(.easeInOut(duration: 0.22)) { manualExpanded.toggle() }
+                    withAnimation(.easeInOut(duration: 0.22)) {
+                        // Toggle the manager flag directly: `manualExpanded`
+                        // is a computed struct property, and mutating it
+                        // through a captured (immutable) self inside the
+                        // Button action does not compile.
+                        manager.manualLookupExpanded.toggle()
+                    }
                 } label: {
                     HStack(spacing: 12) {
                         CardIcon(systemName: "magnifyingglass")

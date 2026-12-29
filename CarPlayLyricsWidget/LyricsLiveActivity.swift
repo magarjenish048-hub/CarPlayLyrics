@@ -10,12 +10,22 @@ import UIKit
 // and even then only with Apple's templates.
 // API preserved: LyricsActivityAttributes with trackTitle/artistName and
 // state currentLine/nextLine/isPlaying.
+//
+// HONEST LIMIT (spec 3): ActivityKit cannot schedule future local
+// updates and there is no free push/server, so this card CANNOT update
+// while the iPhone is locked — Verse updates it only while the app is
+// awake (line change / play-pause). For locked-phone lyrics use the
+// widgets: "Verse Current" + "Verse Next" precompute their timelines
+// and advance with the app suspended.
 
 struct LyricsLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: LyricsActivityAttributes.self) { context in
             // MARK: Lock screen / CarPlay dashboard card
-            VStack(alignment: .leading, spacing: 7) {
+            // Compact on purpose (spec 2): reduced padding/spacing so the
+            // lyric owns the card; the current line is auto-fitted so a
+            // long line scales down instead of ellipsizing.
+            VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 7) {
                     Image(systemName: "music.note")
                         .font(.caption.weight(.bold))
@@ -44,13 +54,15 @@ struct LyricsLiveActivity: Widget {
                     VStack(alignment: .leading, spacing: 5) {
                         Text(context.state.currentLine)
                             .font(AppFonts.carplayActive)
-                    .foregroundStyle(AppColors.textPrimary)
-                    .lineLimit(2)
-                    .lineSpacing(-1)
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentTransition(.opacity)
-                    .animation(.easeInOut(duration: 0.25), value: context.state.currentLine)
+                            .foregroundStyle(AppColors.textPrimary)
+                            .lineLimit(2)
+                            .lineSpacing(-1)
+                            .multilineTextAlignment(.center)
+                            .minimumScaleFactor(WidgetTextFit.currentMinScale)
+                            .allowsTightening(true)
+                            .frame(maxWidth: .infinity, alignment: .center)
+                            .contentTransition(.opacity)
+                            .animation(.easeInOut(duration: 0.25), value: context.state.currentLine)
 
                         if !context.state.nextLine.isEmpty {
                             Text(context.state.nextLine)
@@ -76,7 +88,7 @@ struct LyricsLiveActivity: Widget {
                         .tint(AppColors.accent)
                 }
             }
-            .padding(15)
+            .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 LinearGradient(
@@ -119,6 +131,8 @@ struct LyricsLiveActivity: Widget {
                             .lineLimit(2)
                             .lineSpacing(-1)
                             .multilineTextAlignment(.leading)
+                            .minimumScaleFactor(WidgetTextFit.currentMinScale)
+                            .allowsTightening(true)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         if !context.state.nextLine.isEmpty {
                             Text(context.state.nextLine)
@@ -140,6 +154,7 @@ struct LyricsLiveActivity: Widget {
                     .foregroundStyle(AppColors.textPrimary)
                     .lineLimit(1)
                     .truncationMode(.tail)
+                    .minimumScaleFactor(0.7)
                     .frame(maxWidth: 84, alignment: .trailing)
             } minimal: {
                 Image(systemName: "music.note")

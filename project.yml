@@ -7,8 +7,8 @@ options:
 # Single source of truth for versioning (applies to app + widget targets).
 settings:
   base:
-    MARKETING_VERSION: "4.0"
-    CURRENT_PROJECT_VERSION: "7"
+    MARKETING_VERSION: "4.1"
+    CURRENT_PROJECT_VERSION: "8"
 
 targets:
   CarPlayLyrics:
@@ -63,6 +63,7 @@ targets:
     sources:
       - CarPlayLyricsWidget
       - path: CarPlayLyrics/LyricsModels.swift
+      - path: CarPlayLyrics/WidgetTimelinePlanner.swift
       - path: CarPlayLyrics/DesignSystem.swift
     entitlements:
       path: CarPlayLyricsWidget/CarPlayLyricsWidget.entitlements
@@ -89,6 +90,7 @@ targets:
       - CarPlayLyricsTests
       - path: CarPlayLyrics/LyricsModels.swift
       - path: CarPlayLyrics/LyricsSyncEngine.swift
+      - path: CarPlayLyrics/WidgetTimelinePlanner.swift
       - path: CarPlayLyrics/LyricsService.swift
       - path: CarPlayLyrics/DesignSystem.swift
     dependencies:

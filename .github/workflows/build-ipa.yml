@@ -124,6 +124,25 @@ jobs:
             miss "version mismatch: plist=$PLIST_VER($PLIST_BUILD) project.yml=$VER($BUILD)"
           fi
 
+          # 7. Both widget kinds must be registered. Swift stores string
+          #    literals of <=15 chars inline as instruction immediates
+          #    (so "Verse Current" is NOT greppable), but longer literals
+          #    are contiguous — each widget's .description() is a unique
+          #    >15-char string that only exists inside that widget's
+          #    registration body, so both must be present in the binary.
+          mkdir -p verify-wx && cd verify-wx
+          unzip -o -q ../CarPlayLyrics.ipa 'Payload/*.app/PlugIns/*.appex/*'
+          APP=$(ls -d Payload/*.app)
+          WXB=$(find "$APP/PlugIns" -maxdepth 2 -type f ! -name "*.plist" ! -name "*.provision" | head -n 1)
+          if [ -n "$WXB" ] \
+             && grep -a -q 'big enough to read at a glance' "$WXB" \
+             && grep -a -q 'Pairs with Verse Current' "$WXB"; then
+            ok "widget kinds: Verse Current + Verse Next ($WXB)"
+          else
+            miss "widget kinds (Verse Current / Verse Next) missing from widget binary: ${WXB:-none}"
+          fi
+          cd ..
+
           if [ "$fail" -ne 0 ]; then
             echo "== IPA VERIFICATION FAILED =="
             exit 1

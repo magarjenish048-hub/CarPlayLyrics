@@ -54,8 +54,11 @@ enum AppColors {
 }
 
 enum AppFonts {
-    // CarPlay / Live Activity / widget
-    static let carplayActive = Font.system(size: 20, weight: .bold, design: .rounded)
+    // CarPlay / Live Activity / widget.
+    // carplayActive = the Live Activity lyric base size; spec 2 asks for
+    // 17-19pt there (it was 20 and truncated long lines with an ellipsis
+    // — now paired with minimumScaleFactor in the Live Activity view).
+    static let carplayActive = Font.system(size: 18, weight: .bold, design: .rounded)
     static let carplayNext = Font.system(size: 13, weight: .medium, design: .rounded)
     // iPhone companion
     static let companionActive = Font.system(size: 30, weight: .bold, design: .rounded)

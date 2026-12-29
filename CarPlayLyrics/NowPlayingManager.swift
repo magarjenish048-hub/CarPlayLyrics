@@ -64,7 +64,7 @@ final class NowPlayingManager: ObservableObject {
     @Published var showUpcomingLine = true {
         didSet {
             sharedDefaults?.set(showUpcomingLine, forKey: "widgetShowUpcoming")
-            pushWidgetSnapshot(playhead: lastElapsed + offset)
+            pushWidgetSnapshot()
         }
     }
     @Published var wordKaraokeEnabled: Bool {
@@ -156,7 +156,7 @@ final class NowPlayingManager: ObservableObject {
         isPlayingNow = false
         tickPending = false
         stopWake()
-        pushWidgetSnapshot(playhead: lastElapsed + offset)
+        pushWidgetSnapshot()
         Task {
             await activity?.end(dismissalPolicy: .immediate)
             activity = nil
@@ -233,11 +233,12 @@ final class NowPlayingManager: ObservableObject {
     }
 
     func handleDeepLink(_ url: URL) {
-        // carplaylyrics://lyrics (Live Activity tap), ://driving, ://now
+        // carplaylyrics://current (Verse Current widget), ://lyrics
+        // (Verse Next widget / Live Activity tap), ://driving, ://now
         switch url.host?.lowercased() {
         case "lyrics": requestedTab = 1
         case "driving": drivingMode = true
-        case "now": requestedTab = 0
+        case "current", "now": requestedTab = 0
         default: break
         }
     }
@@ -462,8 +463,14 @@ final class NowPlayingManager: ObservableObject {
                 isPlaying: playing
             )
             #if DEBUG
-            if kind == .seek {
-                print("[Verse] seek \(String(format: "%.1f", position - predicted))s from anchor — snapped")
+            let delta = position - predicted
+            switch kind {
+            case .seek:
+                print("[Verse] seek \(String(format: "%.1f", delta))s from anchor — snapped")
+            case .drift:
+                print("[Verse] drift \(String(format: "%.2f", delta))s — re-anchored silently")
+            case .reanchor:
+                print("[Verse] anchor \(String(format: "%.1f", position))s (\(playing ? "playing" : "paused"))")
             }
             #endif
             // Every kind re-anchors to the reported position here: a seek
@@ -474,6 +481,12 @@ final class NowPlayingManager: ObservableObject {
             anchorUptime = uptime
             anchorPlaying = playing
             resolved = position
+            // A seek moves where the timeline must resume: force the next
+            // snapshot write so BOTH widgets re-plan their entries from the
+            // new anchor — even when the visible line did not change (a
+            // seek inside the same line would otherwise keep the old entry
+            // dates). Spec 3: seek => regenerate + reload both kinds.
+            if kind == .seek { lastWidgetSignature = "" }
         } else {
             // Between Spotify polls: monotonic extrapolation; stays frozen
             // automatically while the anchor is paused.
@@ -621,7 +634,7 @@ final class NowPlayingManager: ObservableObject {
         }
 
         updateOrStartLiveActivity(isPlaying: isPlaying)
-        pushWidgetSnapshot(playhead: position + offset)
+        pushWidgetSnapshot()
     }
 
     // MARK: - Artwork
@@ -657,7 +670,7 @@ final class NowPlayingManager: ObservableObject {
         artworkData = jpeg
         ambientHex = Self.averageHex(of: square)
         sharedDefaults?.set(jpeg, forKey: "lyricsArtwork")
-        WidgetCenter.shared.reloadTimelines(ofKind: "LyricsWidget")
+        reloadWidgetTimelines(reason: "artwork")
     }
 
     private static func averageHex(of image: UIImage) -> String {
@@ -716,30 +729,59 @@ final class NowPlayingManager: ObservableObject {
 
     // MARK: - Widget + Live Activity
 
-    private func pushWidgetSnapshot(playhead: Double) {
+    private func pushWidgetSnapshot() {
         // Batched: write + reload only when widget-visible state actually
-        // changed (WidgetKit reload budget). The widget extrapolates the
-        // playhead from writtenAt between writes, so line advances still
-        // land on time without per-tick disk writes. The fingerprint makes
-        // re-fetched lyrics for the same track propagate too.
+        // changed (WidgetKit reload budget). Between writes the widgets
+        // extrapolate the playhead from the monotonic anchor recorded
+        // here, so line advances land on time without per-tick disk
+        // writes. The fingerprint makes re-fetched lyrics for the same
+        // track propagate too. A seek clears `lastWidgetSignature` first
+        // (see performTick) so both widgets re-plan from the new anchor
+        // even when the visible line did not change (spec 3).
         var fingerprint = 0
         for line in lines { fingerprint = fingerprint &* 31 &+ line.timestamp.hashValue &+ line.text.hashValue }
         let signature = "\(currentTrack)|\(currentArtist)|\(isPlayingNow)|\(lines.count)|\(fingerprint)|\(currentLine)|\(nextLine)|\(offset)"
         guard signature != lastWidgetSignature else { return }
         lastWidgetSignature = signature
+
+        // Schema v2: monotonic anchor (uptime + offset-applied playhead)
+        // so the widgets keep advancing correctly while the phone is
+        // locked, plus line ends and the plain-lyrics flag (spec 1).
+        // NOTE: the anchor is written even when `anchorUptime` is still 0
+        // (no sample yet) — the planner falls back to wall-clock there.
         let snapshot = LyricsWidgetSnapshot(
+            trackID: Self.libraryKey(title: currentTrack, artist: currentArtist),
             trackTitle: currentTrack,
             artistName: currentArtist,
+            anchorUptime: anchorUptime,
+            anchorPos: anchorPos + offset,
+            isPlaying: isPlayingNow,
+            writtenAt: Date(),
             currentLine: currentLine,
             nextLine: nextLine,
-            isPlaying: isPlayingNow,
-            playheadAtWrite: playhead,
-            writtenAt: Date(),
-            lines: lines.map { TimedLine(t: $0.timestamp, s: $0.text) }
+            isPlainLyrics: lyricState == .plain,
+            lines: lines.enumerated().map { index, line in
+                TimedLine(
+                    t: line.timestamp,
+                    s: line.text,
+                    e: index + 1 < lines.count ? lines[index + 1].timestamp : nil
+                )
+            }
         )
         guard let data = try? JSONEncoder().encode(snapshot) else { return }
         sharedDefaults?.set(data, forKey: "lyricsSnapshot")
-        WidgetCenter.shared.reloadTimelines(ofKind: "LyricsWidget")
+        reloadWidgetTimelines(reason: "snapshot")
+    }
+
+    /// Reload BOTH widget kinds so "Verse Current" and "Verse Next" always
+    /// move together (spec 1: simultaneous, different lines).
+    private func reloadWidgetTimelines(reason: String) {
+        #if DEBUG
+        print("[Verse] widget reload (\(reason))")
+        #endif
+        for kind in VerseWidgetKind.all {
+            WidgetCenter.shared.reloadTimelines(ofKind: kind)
+        }
     }
 
     private func updateOrStartLiveActivity(isPlaying: Bool) {

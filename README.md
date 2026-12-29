@@ -1,9 +1,9 @@
 # Verse (CarPlayLyrics) — Personal Setup & In-Car Checklist
 
-**Version 4.0 (build 7)** — a free ($0), personal-use iOS 26+ app that displays time-synced lyrics on **wireless CarPlay** using **Live Activities**, with a cinematic **Concept C** companion UI.
+**Version 4.1 (build 8)** — a free ($0), personal-use iOS 26+ app that displays time-synced lyrics on **wireless CarPlay** using **Live Activities**, with a cinematic **Concept C** companion UI.
 
 > Version source of truth: `project.yml` (`MARKETING_VERSION` / `CURRENT_PROJECT_VERSION`).
-> README, release notes and the `v4.0` tag all state the same 4.0 / build 7.
+> README, release notes and the `v4.1` tag all state the same 4.1 / build 8.
 
 ## Features
 - **Concept C design** — blurred album-art backdrop, ambient tint derived from the artwork's average color, minimal controls, 4-tab shell: **Now Playing / Lyrics / Library / Settings** (floating pill tab bar, unchanged).
@@ -11,11 +11,11 @@
 - **Live Activity throttling** — the Live Activity updates only on line change or play/pause (plus the upcoming-line toggle); never on a fixed timer.
 - **Library tab** — authorized on-device media list (`MPMediaQuery`, local-only) with search; tap a song to queue, play and sync it instantly.
 - **CarPlay Live Activities** via `.supplementalActivityFamilies([.small])` + Dynamic Island layouts.
-- **CarPlay dashboard + Home Screen widget** — `LyricsWidget` reads a shared snapshot over an App Group and pre-computes one timeline entry per upcoming lyric change (capped at 24), so it advances with the song at zero reload-budget cost. Shows album art; "Show upcoming line" is user-toggleable.
+- **Two CarPlay widgets (v4.1)** — **Verse Current** (the current line, huge) and **Verse Next** (the next two lines, dimmer) read one shared App Group snapshot and render the **same precomputed timeline offset by line index**, so they always show simultaneous, different lines and can never duplicate one. The timeline precomputes the **whole remaining song** (capped at 120 entries) from a monotonic playback anchor, so WidgetKit advances the lines with **no app running — lyrics keep moving while the iPhone is locked**. Both widgets auto-fit text per line (Current 28–32pt, Next 20–22pt, 2 lines, `minimumScaleFactor`) so realistic lyrics scale down instead of ellipsizing. "Show upcoming line" is user-toggleable; the Verse Current kind name is unchanged, so existing placements survive an install-over.
 - **Lyrics matching** — exact LRCLIB lookup first, junk-suffix cleanup (`(Official Video)`, `[Lyrics]`, `| …`, smart quotes), romanization-variant matching for Hindi/Punjabi titles (ph/f, v/w, j/z, aa/a…), scored search fallback using title/artist similarity **+ duration closeness** (Apple Music supplies duration; see limits).
 - **Sync confidence indicator** — the Now Playing screen shows **Synced** (exact match) or **Approx match** (metadata-scored pick) as a badge, plus a **Sync ±x.xs badge** whenever a manual offset is active.
 - **Negative cache** — a track with no lyrics is not re-searched on every play (7 days); manual Retry / Manual Lookup always bypasses it.
-- **Tested sync engine** — CI runs `xcodebuild test` on every push (38+ tests incl. layout geometry at 320/393/430pt and large Dynamic Type).
+- **Tested sync engine + widgets** — CI runs `xcodebuild test` on every push (60+ tests incl. widget timeline generation, pause/resume/seek, schema-v1 install-over migration, font-fit geometry at 320/393/430pt and large Dynamic Type).
 - **Local `.lrc` import** — Settings → *Import Lyrics (.lrc)* stores a file on-device for the current song; works fully offline (spec-preferred fallback).
 - **Offline `.lrc` disk cache** — lyrics cached in `Caches/LyricsCache/`, keyed by `artist|title`, capped at 200 entries / 10 MB (oldest evicted first); replayed tracks load instantly with no cell service.
 - **Sync offset slider** (`-2.0s` … `+2.0s`, `0.1s` steps) for tracks whose lyrics run early/late — visible on screen as a badge, not only in Settings.
@@ -24,7 +24,7 @@
 
 ## Build & Sideload (Windows, No Mac)
 1. Push this folder to a GitHub repository on branch `main`.
-2. Open the **Actions** tab on GitHub and wait for **Build CarPlayLyrics IPA** to finish (~3 min). The workflow **fails** if the IPA is missing `Assets.car`, `AppIcon60x60@2x/@3x` icon renditions, the widget `.appex`, or the entitlements/App Group.
+2. Open the **Actions** tab on GitHub and wait for **Build CarPlayLyrics IPA** to finish (~3 min). The workflow **fails** if the IPA is missing `Assets.car`, `AppIcon60x60@2x/@3x` icon renditions, the widget `.appex`, the entitlements/App Group, or **both widget kinds** (`Verse Current` + `Verse Next` in the widget binary).
 3. Download the `CarPlayLyrics-IPA` artifact and unzip it to get `CarPlayLyrics.ipa`.
 4. Install `CarPlayLyrics.ipa` on your iPhone using **SideStore** (free Apple ID, refreshes every 7 days over Wi-Fi).
 
@@ -32,6 +32,7 @@
 - Install with the **same Apple ID** and **the same SideStore** as the current install.
 - **Install over the existing app — do NOT delete it first.** Same bundle IDs (`com.personal.carplaylyrics` + widget + App Group), so settings, favourites, offsets and imported lyrics are preserved.
 - If the old **AFTERGLOW**-era icon is still cached on the Home Screen, **restart the iPhone once** — the new Verse icon appears after the restart.
+- After installing, add **BOTH widgets**: iPhone → **Settings → General → CarPlay → your car → Widgets** (or the CarPlay Widgets page in iOS 26) → add **Verse Current** *and* **Verse Next**. Existing Verse Current placements are kept (same widget kind); Verse Next is new and must be added once. If an old widget icon looks stale, remove it and add it again.
 - Free signing keeps refreshing on the usual **7-day cycle** (see `SIDESTORE_TROUBLESHOOTING.md`).
 
 ## Spotify Setup (optional, free)
@@ -69,11 +70,12 @@ You can:
 
 ## Honest Limits (read this)
 - **No full-screen custom CarPlay UI on a free Apple ID.** Live Activity + widget are the CarPlay surfaces. Nothing more is promised.
+- **The Live Activity card cannot update while the iPhone is locked.** ActivityKit has no free scheduled local updates and there is no push server, so the Dashboard/lock-screen card only refreshes while the app is awake (line change, play-pause, screen event). **The two widgets are the locked-phone path**: their timelines are precomputed and WidgetKit advances them with no app running.
 - **Spotify pause → resume gap:** while Spotify is paused no timer runs (by design). Apple Music wakes on its playback notifications; **Spotify playback picked up after a pause is reflected on the next app/scene event** (screen on, app opened, line change). Position while paused stays frozen and correct.
 - **Spotify duration is unavailable**, so duration-based match scoring applies to Apple Music only; Spotify matching relies on title/artist.
 - **@3x icon note:** Xcode 26.3 compiles the @3x app-icon rendition *into* `Assets.car` instead of emplacing a standalone `AppIcon60x60@3x.png` (same as reference IPAs from SideStore/AltStore and our v1.5). The CI verification step checks the standalone PNG first, then the rendition inside `Assets.car`, and fails if neither exists.
 - **Lyric type sizes are fixed** (giant lyric design), scaled by the in-app A−/A+ slider rather than system Dynamic Type; surrounding UI scales and all layout is geometry-tested at 320/393/430pt including accessibility text sizes.
-- **Widget refresh is system-limited** — iOS decides when timelines reload; the app reloads on line changes and the widget extrapolates between writes.
+- **Widget refresh is system-limited** — iOS decides when timelines reload; Verse 4.1 works within that by precomputing the whole remaining song (120-entry cap) and only spending a reload on real state changes (line set, play/pause, seek, track change, artwork). A wall-clock jump while locked falls back safely; a reboot falls back to wall-clock extrapolation of the last write.
 - **Skipped in 4.0 (deliberate, per stop conditions):** LRC tap-timing editor, candidate picker, automatic Driving Mode detection (manual toggle kept — CarPlay-screen detection would be unreliable across external displays).
 
 ## Docs

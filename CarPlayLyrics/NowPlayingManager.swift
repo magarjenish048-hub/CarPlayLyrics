@@ -55,6 +55,10 @@ final class NowPlayingManager: ObservableObject {
     @Published var favourites: [TrackRef] = []
     @Published var drivingMode: Bool = false
     @Published var requestedTab: Int?              // deep link: carplaylyrics://lyrics
+    /// Manual Lookup card expanded state, shared so the Now Playing error
+    /// state can offer "Manual Lookup" and land the user on the Lyrics tab
+    /// with the card already open (spec 6.5).
+    @Published var manualLookupExpanded = false
     @Published var hasWordTiming: Bool = false
 
     @Published var showUpcomingLine = true {

@@ -603,7 +603,28 @@ struct NowPlayingTab: View {
                     .foregroundStyle(AppColors.textSecondary)
                     .multilineTextAlignment(.center)
                     .afterglowWrapped(alignment: .center)
-                retryButton
+                HStack(spacing: 10) {
+                    retryButton
+                    // Spec 6.5: the error state offers Manual Lookup too —
+                    // jumps to the Lyrics tab with the card already open.
+                    Button {
+                        haptic()
+                        manager.manualLookupExpanded = true
+                        manager.requestedTab = 1 // AfterglowTab.lyrics
+                    } label: {
+                        Label("Manual Lookup", systemImage: "magnifyingglass")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(theme.color)
+                            .lineLimit(1)
+                            .padding(.horizontal, 18)
+                            .padding(.vertical, 9)
+                            .background(
+                                Capsule().strokeBorder(theme.color.opacity(0.5), lineWidth: 1)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Open manual track lookup")
+                }
             }
 
         case .instrumental:
@@ -827,7 +848,13 @@ struct LyricsTab: View {
 
     @State private var manualTitle = ""
     @State private var manualArtist = ""
-    @State private var manualExpanded = false
+    // Manual Lookup expansion lives on the manager so the Now Playing
+    // error state can open it remotely (spec 6.5: error offers Retry AND
+    // Manual Lookup).
+    private var manualExpanded: Bool {
+        get { manager.manualLookupExpanded }
+        set { manager.manualLookupExpanded = newValue }
+    }
 
     private var theme: AfterglowAccent { agAccent(accentRaw) }
 

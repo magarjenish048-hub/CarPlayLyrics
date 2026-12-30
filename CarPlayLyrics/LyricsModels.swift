@@ -141,7 +141,7 @@ struct LyricsWidgetSnapshot: Codable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         schemaVersion = try c.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? 1
-        trackTitle = try c.decode(forKey: .trackTitle)
+        trackTitle = try c.decode(String.self, forKey: .trackTitle)
         artistName = try c.decodeIfPresent(String.self, forKey: .artistName) ?? ""
         trackID = try c.decodeIfPresent(String.self, forKey: .trackID)
             ?? "\(artistName.lowercased())|\(trackTitle.lowercased())"

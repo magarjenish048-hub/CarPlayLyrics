@@ -321,7 +321,7 @@ final class WidgetTimelineTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(size, WidgetTextFit.baseFloor)
             previous = size
         }
-        XCTAssertLess(
+        XCTAssertLessThan(
             WidgetTextFit.currentBaseSize(characterCount: 60, systemSmall: true),
             WidgetTextFit.currentBaseSize(characterCount: 12, systemSmall: true)
         )

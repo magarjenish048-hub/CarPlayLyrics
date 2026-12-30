@@ -125,7 +125,13 @@ struct LyricsWidgetSnapshot: Codable {
         case schemaVersion, trackID, trackTitle, artistName
         case anchorUptime, anchorPos, isPlaying, writtenAt
         case currentLine, nextLine, isPlainLyrics, lines
-        /// v1 key (Verse 4.0): offset-applied playhead at write time.
+    }
+
+    /// v1 key (Verse 4.0): offset-applied playhead at write time. It lives
+    /// in its OWN key type because synthesized `encode(to:)` requires every
+    /// `CodingKeys` case to match a stored property, and this one
+    /// intentionally does not (it only exists for decoding old payloads).
+    private enum LegacyKey: String, CodingKey {
         case playheadAtWrite
     }
 
@@ -139,7 +145,8 @@ struct LyricsWidgetSnapshot: Codable {
         artistName = try c.decodeIfPresent(String.self, forKey: .artistName) ?? ""
         trackID = try c.decodeIfPresent(String.self, forKey: .trackID)
             ?? "\(artistName.lowercased())|\(trackTitle.lowercased())"
-        let legacyPlayhead = try c.decodeIfPresent(Double.self, forKey: .playheadAtWrite)
+        let legacy = try decoder.container(keyedBy: LegacyKey.self)
+        let legacyPlayhead = try legacy.decodeIfPresent(Double.self, forKey: .playheadAtWrite)
         anchorUptime = try c.decodeIfPresent(TimeInterval.self, forKey: .anchorUptime) ?? 0
         anchorPos = try c.decodeIfPresent(Double.self, forKey: .anchorPos)
             ?? legacyPlayhead ?? 0
